@@ -1,0 +1,7 @@
+# Extra packages for two-way private rehearsal and the optional RTC receiver.
+aiortc==1.14.0
+aioice==0.15.1
+av==16.1.0
+pyOpenSSL==25.3.0
+cryptography==46.0.7
+sherpa-onnx==2.0.4

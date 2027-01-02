@@ -72,6 +72,19 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Contains("--xiaoshuang"))
+        {
+            if (profile is not null)
+            {
+                MessageBox.Show("远程模式仅适用于个人构建。");
+                Shutdown(1);
+                return;
+            }
+            MainWindow = new LiveStageWindow(config);
+            MainWindow.Show();
+            return;
+        }
+
         var firstRun = profile is null && FirstRunGuidance.NeedsGuidance(config);
 
         Console.WriteLine($"[App] content root: {AppPaths.ContentRoot}");

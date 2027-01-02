@@ -1,0 +1,235 @@
+{
+  "feedUi": [
+    {
+      "scene": "talk",
+      "chat": [
+        [
+          "示例甲",
+          "先画耳朵吗"
+        ]
+      ],
+      "gift": [
+        "示例乙",
+        "星星 × 2"
+      ],
+      "caption": "先给你们画一笔。",
+      "progress": 0,
+      "clock": "20:00",
+      "notice": "",
+      "poll": ""
+    },
+    {
+      "scene": "talk",
+      "chat": [
+        [
+          "示例甲",
+          "先画耳朵吗"
+        ]
+      ],
+      "gift": null,
+      "caption": "",
+      "progress": 0,
+      "clock": "20:00",
+      "notice": "",
+      "poll": ""
+    },
+    {
+      "scene": "draw",
+      "chat": [
+        [
+          "示例丙",
+          "纸船 × 1"
+        ]
+      ],
+      "gift": null,
+      "caption": "",
+      "progress": 0.5199999999999981,
+      "clock": "20:00",
+      "notice": "",
+      "poll": "",
+      "title": "你画我猜",
+      "round": "第 1 / 10 笔",
+      "timer": "00:30",
+      "paths": [
+        [
+          "#233958",
+          [
+            [
+              100.0,
+              60.0
+            ],
+            [
+              500.0,
+              420.0
+            ]
+          ]
+        ],
+        [
+          "#e99f36",
+          [
+            [
+              500.0,
+              420.0
+            ],
+            [
+              900.0,
+              60.0
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "scene": "draw",
+      "chat": [
+        [
+          "示例丙",
+          "纸船 × 1"
+        ]
+      ],
+      "gift": null,
+      "caption": "",
+      "progress": 0.5199999999999981,
+      "clock": "20:00",
+      "notice": "",
+      "poll": "",
+      "title": "你画我猜",
+      "round": "示例丁猜中了！",
+      "timer": "黑猫",
+      "paths": [
+        [
+          "#233958",
+          [
+            [
+              100.0,
+              60.0
+            ],
+            [
+              500.0,
+              420.0
+            ]
+          ]
+        ],
+        [
+          "#e99f36",
+          [
+            [
+              500.0,
+              420.0
+            ],
+            [
+              900.0,
+              60.0
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "scene": "talk",
+      "chat": [],
+      "gift": null,
+      "caption": "",
+      "progress": 0,
+      "clock": "20:00",
+      "notice": "稍事休息",
+      "poll": ""
+    }
+  ],
+  "tierState": [
+    {
+      "rev": "000000000000000a",
+      "visible": true,
+      "stage": true,
+      "items": [
+        {
+          "id": "sample-card-a",
+          "tier": "顶级",
+          "image": "data:image/webp;base64,UklGRj4AAABXRUJQVlA4IDIAAADwAQCdASoEAAQAAMAQJaACdLoB+AAETAAA/v6fe//60c/XRP9aOf+tHP/lKotU24oAAA=="
+        }
+      ]
+    },
+    {
+      "rev": "000000000000000b",
+      "visible": true,
+      "stage": true,
+      "items": []
+    }
+  ],
+  "proposed": [
+    {
+      "program": "talk",
+      "call": {
+        "phase": "idle",
+        "audioReady": false
+      }
+    },
+    {
+      "program": "talk",
+      "call": {
+        "phase": "incoming",
+        "audioReady": false
+      }
+    },
+    {
+      "program": "talk",
+      "call": {
+        "phase": "joining",
+        "audioReady": false
+      }
+    },
+    {
+      "program": "talk",
+      "call": {
+        "phase": "linked",
+        "audioReady": true
+      }
+    },
+    {
+      "program": "talk",
+      "call": {
+        "phase": "ending",
+        "audioReady": false
+      }
+    },
+    {
+      "program": "talk",
+      "call": {
+        "phase": "battle",
+        "audioReady": true
+      }
+    },
+    {
+      "program": "talk",
+      "call": {
+        "phase": "ending",
+        "audioReady": false
+      }
+    },
+    {
+      "program": "talk",
+      "call": {
+        "phase": "linked",
+        "audioReady": true
+      }
+    },
+    {
+      "program": "talk",
+      "call": {
+        "phase": "leaving",
+        "audioReady": false
+      }
+    },
+    {
+      "program": "talk",
+      "call": {
+        "phase": "closed",
+        "audioReady": false
+      }
+    },
+    {
+      "program": "talk",
+      "call": null
+    }
+  ]
+}

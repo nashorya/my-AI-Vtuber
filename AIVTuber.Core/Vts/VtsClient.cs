@@ -120,6 +120,9 @@ public sealed class VtsClient : IDisposable, IAvatarParameterBackend
         }, ct);
     public Task InjectParameterAsync(string paramId, float value, CancellationToken ct = default)
         => InjectAsync(new Dictionary<string, float> { [paramId] = value }, ct);
+    internal Task SetExpressionAsync(string file, bool active, CancellationToken ct)
+        => RequestAuthenticatedAsync("ExpressionActivationRequest", new()
+        { ["expressionFile"] = file, ["active"] = active, ["fadeTime"] = 0.16f }, ct);
     public Task TriggerHotkeyAsync(string hotkeyId, CancellationToken ct = default)
         => RequestAuthenticatedAsync("HotkeyTriggerRequest", new() { ["hotkeyID"] = hotkeyId }, ct);
     public Task LoadModelAsync(string modelId, CancellationToken ct = default)
