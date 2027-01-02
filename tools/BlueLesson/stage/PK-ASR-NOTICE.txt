@@ -1,8 +1,0 @@
-X-ASR • streaming Chinese/English speech recognition, 160 ms transducer
-Project: https://github.com/Gilgamesh-J/X-ASR
-License: Apache License 2.0, see PK-ASR-LICENSE.txt
-Source of quantized ONNX models and tokens:
-https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-int8-2026-06-05.tar.bz2
-Archive SHA-256: bdf2c0f2474d34bf479871b0f298c74a6f6bf15f24a492dc5401aa3041811915
-Unmodified files redistributed: encoder.int8.onnx, joiner.int8.onnx, decoder.onnx, tokens.txt.
-The recognizer uses the separately installed sherpa-onnx package (https://github.com/k2-fsa/sherpa-onnx).

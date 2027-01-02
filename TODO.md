@@ -1,7 +1,5 @@
 # AIVTuber 工程 TODO
 
-> 小双直播的 P0 为人设与记忆，节目范围及验收见[直播开发与验收](docs/live-modules.md)。下文优先级适用于原 AIVTuber 工程。
-
 > 审查基线：`main@7cd4908`，2026-07-13。P0 发布门禁已完成；后续按 P1/P2/UX/Avatar 依赖顺序推进。
 > 项目背景、架构现状和 Agent 交接边界见 [`AGENT_CONTEXT.md`](AGENT_CONTEXT.md)。
 > 每项完成时必须同时提交自动化测试或可复现的验收记录，不能只以“本机能运行”作为完成标准。
