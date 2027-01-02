@@ -9,11 +9,12 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from ctypes import wintypes
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
@@ -22,13 +23,26 @@ import launcher
 DATA = Path(os.getenv("LOCALAPPDATA", Path.home())) / "Xiaoshuang" / "Harbor"
 CONFIG = DATA / "console.dat"
 HOME = Path.home() / "XS-Voice-Local"
-BG = "#0d1830"
-CARD = "#162748"
-TEXT = "#f7f5ee"
-AQUA = "#a4dfdf"
-MUTED = "#b3c4de"
-GOLD = "#ffdc9c"
-FONT = "Microsoft YaHei UI"
+# 和像素直播间同一套颜色
+BG = "#0c2230"
+DEEP = "#091a26"
+LINE = "#fffdf2"
+EDGE = "#2f5a70"
+TEXT = "#fdf8e4"
+GOLD = "#ffd98a"
+CORAL = "#f08a7c"
+ART = BASE / "console"
+# 改了界面文字后要重新运行 make_console.py，否则新字会显示成问号
+SKINS = [
+    ("pixel", "像素直播间", "默认的直播画面。建议用 OBS 31 或更新的版本。"),
+    ("night", "黄昏电台", "上一版的直播画面。"),
+    ("classic", "旧版画面", "OBS 的浏览器源用不了时，选这个。"),
+]
+STEPS = [
+    ("check", "检查连接", "核对账号、房间、弹幕和主持服务，不会开播。"),
+    ("stress", "本地彩排", "录 40 秒画面和声音，只存在这台电脑上，不会开播。"),
+    ("live", "公开开播", "先自动核对，再由小双决定是否开播。点了还会再问你一次。"),
+]
 
 
 class Blob(ctypes.Structure):
@@ -97,6 +111,7 @@ def options(mode, fields):
     env.update(
         XS_DESK="1",
         XS_HARBOR="0" if fields.get("classic") else "1",
+        XS_STAGE_SKIN="night" if fields.get("skin") == "night" else "pixel",
         XS_ONE_SHOW=secrets.token_hex(16),
         PYTHONUTF8="1",
         HER_OBS_PASSWORD=fields["password"],
@@ -113,6 +128,8 @@ def options(mode, fields):
             env["BLUE_STAGE_DRAMA"] = "1"
     if fields["core"]:
         env["BLUE_CUBISM_CORE"] = fields["core"]
+    if os.getenv("XS_KIT_HOME"):
+        env["XS_KIT_HOME"] = os.environ["XS_KIT_HOME"]
     flags = {"check": [], "stress": ["--stress"], "live": ["--live"]}[mode]
     return [
         str(Path(sys.executable).with_name("python.exe")),
@@ -124,25 +141,120 @@ def options(mode, fields):
     ], env
 
 
-def button(parent, title, fn, bg=CARD, fg=TEXT, **opts):
-    return tk.Button(
-        parent,
-        text=title,
-        command=fn,
-        font=(FONT, 10, "bold"),
-        relief="flat",
-        bd=0,
-        bg=bg,
-        fg=fg,
-        activebackground=AQUA,
-        activeforeground=BG,
-        disabledforeground="#8397b5",
-        cursor="hand2",
-        highlightthickness=0,
-        padx=opts.pop("padx", 14),
-        pady=opts.pop("pady", 8),
-        **opts,
-    )
+class Ink:
+    """像素字。每个字从图里剪下来放大两倍，不依赖电脑上装了什么字体。"""
+
+    def __init__(self):
+        data = json.loads((ART / "ink.json").read_text("utf8"))
+        self.spots = {
+            c: (i % 32 * 12, i // 32 * 16, w)
+            for i, (c, w) in enumerate(zip(data["chars"], data["widths"]))
+        }
+        self.sheets = {}
+        self.made = {}
+
+    def layout(self, text, width=None):
+        spots, x, y, right = [], 0, 0, 1
+        for c in text:
+            sx, sy, w = self.spots.get(c) or self.spots["?"]
+            # 句末标点不单独换到下一行
+            if c == "\n" or (width and x + w * 2 > width and c not in "，。、？！」"):
+                x, y = 0, y + 32
+                if c == "\n":
+                    continue
+            spots.append((sx, sy, w, x, y))
+            x += w * 2
+            right = max(right, x)
+        return spots, right, y + 32
+
+    def stamp(self, image, color, spots):
+        if color not in self.sheets:
+            self.sheets[color] = tk.PhotoImage(file=str(ART / f"ink-{color}.png"))
+        for sx, sy, w, x, y in spots:
+            image.tk.call(
+                image, "copy", self.sheets[color],
+                "-from", sx, sy, sx + w, sy + 16, "-to", x, y, "-zoom", 2,
+            )
+
+    def text(self, text, color="cream", width=None):
+        key = text, color, width
+        if key not in self.made:
+            spots, w, h = self.layout(text, width)
+            image = tk.PhotoImage(width=w, height=h)
+            self.stamp(image, color, spots)
+            # 只留固定文字。计时每秒都变，存下来会越积越多
+            if re.search(r"\d\d:\d\d", text):
+                return image
+            self.made[key] = image
+        return self.made[key]
+
+
+class Item:
+    """画在场景里的一个选项。style 是 menu、box、stop 或 pick。"""
+
+    def __init__(self, desk, layer, x, y, text, fn, *, w=0, h=44, style="menu", about="", value=None):
+        self.desk, self.layer, self.text, self.fn = desk, layer, text, fn
+        self.style, self.about, self.value = style, about, value
+        self.on, self.down, self.badge = True, False, ("", "muted")
+        width = desk.ink.layout(text)[1]
+        self.area = x, y, w or width + 52, h
+        self.tag = f"item{id(self)}"
+        desk.items.append(self)
+
+    def hit(self, x, y):
+        a, b, w, h = self.area
+        return a <= x < a + w and b <= y < b + h
+
+    def fire(self):
+        if self.on and self.layer in self.desk.layers():
+            self.fn()
+
+    def enable(self, on):
+        if self.on != on:
+            self.on, self.down = on, False
+            self.paint()
+
+    def note(self, text, color):
+        if self.badge != (text, color):
+            self.badge = text, color
+            self.paint()
+
+    def paint(self):
+        d, (x, y, w, h) = self.desk, self.area
+        d.scene.delete(self.tag)
+        tags = (self.tag, self.layer)
+        chosen = self.on and d.chosen is self
+        nudge = 2 if self.down else 0
+        ink = "dim" if not self.on else "gold" if chosen else "cream"
+        mid = y + h // 2 + 1
+        if self.style in ("box", "stop"):
+            fill, line = BG, LINE
+            if self.style == "stop":
+                fill, line, ink = "#9c2f36", CORAL if self.on else EDGE, "cream" if self.on else "dim"
+            if not self.on:
+                line = EDGE
+            if chosen:
+                fill, line, ink = ("#c8434a", LINE, "cream") if self.style == "stop" else (GOLD, LINE, "navy")
+            d.box(x, y + nudge, w, h, tags, fill, line)
+            image = d.ink.text(self.text, ink)
+            d.scene.create_image(x + w // 2, mid - 2 + nudge, image=image, tags=tags)
+        else:
+            mark = "▶" if chosen else ""
+            if self.style == "pick":
+                mark = "■" if self.value() else "□"
+            if chosen and self.style == "menu":
+                d.scene.create_rectangle(x, y + 3, x + w, y + h - 3, fill="#1d4558", outline="", tags=tags)
+            for text, at, anchor, color in (
+                (mark, x + 8 + nudge, "w", "gold" if self.on else "dim"),
+                (self.text, x + 38 + nudge, "w", ink),
+                (self.badge[0], x + w - 10, "e", self.badge[1]),
+            ):
+                if text:
+                    d.scene.create_image(
+                        at, mid, anchor=anchor, image=d.ink.text(text, color), tags=tags
+                    )
+        if self.layer not in d.shown():
+            d.scene.itemconfigure(self.tag, state="hidden")
 
 
 def safe_line(line, fields):
@@ -153,133 +265,79 @@ def safe_line(line, fields):
 
 
 def build_panel(self, root):
-    root.configure(bg=BG)
-    banner = tk.Canvas(root, bg=BG, height=136, highlightthickness=0)
-    banner.pack(fill="x")
-    self.art = tk.PhotoImage(file=str(BASE / "web_scene" / "harbor-night.png"))
-    self.art = self.art.subsample(max(1, self.art.width() // 820))
-    banner.create_image(0, -82, anchor="nw", image=self.art)
-    banner.create_rectangle(0, 0, 284, 136, fill=BG, outline="")
-    banner.create_rectangle(282, 0, 285, 136, fill=GOLD, outline="")
-    banner.create_line(30, 102, 239, 102, fill="#375278")
-    banner.create_text(
-        28, 44, text="小双的夜航", anchor="w", font=(FONT, 23, "bold"), fill=TEXT
+    self.ink = Ink()
+    self.items = []
+    self.chosen = None
+    self.pressed = None
+    self.modal = None
+    self.typing = None
+    self.logging = False
+    self.words = ("", "", "gold")
+    self.scene = s = tk.Canvas(
+        root, bg=BG, width=960, height=540, highlightthickness=0, takefocus=1
     )
-    banner.create_text(
-        30,
-        79,
-        text=f"哔哩哔哩   /   {launcher.ROOM or '未配置'}",
-        anchor="w",
-        font=(FONT, 10),
-        fill=AQUA,
-    )
-    banner.create_text(
-        30,
-        116,
-        text="海边邮局     ·     黄昏电台",
-        anchor="w",
-        font=(FONT, 9),
-        fill=MUTED,
-    )
-    self.setup = button(banner, "连接设置", self.settings, bg="#1d325c", fg=TEXT)
-    self.setup.place(relx=1, x=-26, y=24, anchor="ne")
+    s.pack()
+    self.art = {k: tk.PhotoImage(file=str(ART / f"{k}.png")) for k in ("room", "veil")}
+    s.create_image(0, 0, anchor="nw", image=self.art["room"])
 
-    body = tk.Frame(root, bg=BG)
-    body.pack(fill="both", expand=True, padx=24, pady=(12, 14))
-
-    self.row = row = tk.Frame(body, bg=BG)
-    row.pack(fill="x")
-    self.state = tk.StringVar(value="待机")
-    tk.Label(
-        row, textvariable=self.state, bg=BG, fg=AQUA, font=(FONT, 14, "bold")
-    ).pack(side="left")
-    self.info = tk.StringVar()
-    tk.Label(row, textvariable=self.info, bg=BG, fg=MUTED, font=(FONT, 10)).pack(
-        side="right"
+    # 左边的菜单。开播后换成控制，急停离其他按钮远一些
+    self.box(36, 126, 330, 206, "home")
+    self.starts = {
+        key: Item(self, "home", 46, 138 + i * 46, name, lambda m=key: self.run(m), w=310, about=about)
+        for i, (key, name, about) in enumerate(STEPS)
+    }
+    self.setup = Item(
+        self, "home", 46, 276, "连接设置", self.settings, w=310,
+        about="填 OBS 密码和直播间 Token，也可以换直播画面。",
     )
-    self.refresh()
-
-    self.actions = actions = tk.Frame(body, bg=BG)
-    actions.pack(fill="x", pady=(12, 8))
-    self.starts = []
-    specs = [
-        ("连接检查", "check", CARD, TEXT),
-        ("本地彩排  ·  40 秒", "stress", AQUA, BG),
-        ("公开开播", "live", GOLD, BG),
-    ]
-    for i, (name, key, btn_bg, btn_fg) in enumerate(specs):
-        actions.columnconfigure(i, weight=2 if i == 1 else 1, uniform="action")
-        b = button(
-            actions,
-            name,
-            lambda m=key: self.run(m),
-            bg=btn_bg,
-            fg=btn_fg,
-            pady=10,
+    self.box(36, 126, 330, 238, "live")
+    s.create_rectangle(52, 172, 350, 174, fill=EDGE, outline="", tags="live")
+    self.controls = {
+        key: Item(self, "live", 46, 176 + i * 44, name, lambda k=key: self.command(k), w=310, about=about)
+        for i, (key, name, about) in enumerate(
+            [
+                ("pause", "暂停", "先停一下，画面会显示稍事休息。"),
+                ("resume", "继续", "从暂停的地方接着播。"),
+                ("skip", "跳过这段", "结束现在这个节目，直接到下一段。"),
+                ("end", "正常收尾", "让小双说完再见，再下播。"),
+            ]
         )
-        b.grid(row=0, column=i, padx=(0 if i == 0 else 10, 0), sticky="ew")
-        self.starts.append(b)
-
-    ctl = tk.Frame(body, bg=BG)
-    self.ctl = ctl
-    self.controls = {}
-    for label, key in [
-        ("暂停", "pause"),
-        ("继续", "resume"),
-        ("跳过", "skip"),
-        ("正常收尾", "end"),
-        ("急停", "stop"),
-    ]:
-        is_stop = key == "stop"
-        b = button(
-            ctl,
-            label,
-            lambda k=key: self.command(k),
-            bg="#4a202c" if is_stop else CARD,
-            fg="#ffd1d0" if is_stop else TEXT,
-            padx=18 if is_stop else 14,
-            pady=10,
-        )
-        b.pack(
-            side="right" if is_stop else "left",
-            padx=(0, 0 if is_stop else 8),
-        )
-        self.controls[key] = b
-
-    self.tail = tk.Frame(body, bg=BG)
-    self.tail.pack(fill="x", side="bottom", pady=(6, 2))
-    self.detail = button(
-        self.tail, "运行日志", self.toggle_log, BG, MUTED, padx=10, pady=4
+    }
+    self.controls["stop"] = Item(
+        self, "stop", 754, 84, "急停", lambda: self.command("stop"), w=176, h=76, style="stop",
+        about="立刻结束直播。平时请用「正常收尾」。",
     )
-    self.detail.pack(side="right")
-    button(self.tail, "本场记录", self.reports, BG, MUTED, padx=10, pady=4).pack(
-        side="right"
-    )
-    self.summary = tk.StringVar(value="本地彩排只需要 OBS，画面不会公开")
-    tk.Label(
-        self.tail,
-        textvariable=self.summary,
-        font=(FONT, 9),
-        bg=BG,
-        fg=MUTED,
-        anchor="w",
-    ).pack(side="left", fill="x", expand=True)
+    Item(self, "corner", 754, 24, "日志", self.toggle_log, w=80, style="box",
+         about="看程序每一步做了什么。")
+    Item(self, "corner", 846, 24, "录像", self.reports, w=84, style="box",
+         about="打开存放彩排录像和本场记录的文件夹。")
 
-    self.detailed = False
+    # 日志是独立控件，会盖住画布上的一切，所以必须避开急停
+    self.box(380, 168, 550, 194, "log")
     self.log = tk.Text(
-        body,
-        wrap="word",
-        height=7,
-        bd=0,
-        padx=14,
-        pady=10,
-        spacing3=4,
-        bg="#091329",
-        fg="#d4e1f2",
-        font=(FONT, 9),
-        state="disabled",
-        selectbackground="#46597e",
+        root, wrap="char", bd=0, padx=12, pady=8, spacing3=4, bg=BG, fg=TEXT,
+        font=(FONT, 10), state="disabled", highlightthickness=0, selectbackground="#3c6a80",
     )
+    self.log.tag_configure("time", foreground="#6d92a3")
+    self.log.tag_configure("alert", foreground=CORAL)
+    s.create_window(388, 176, anchor="nw", width=534, height=178, window=self.log, tags="log")
+
+    # 小双的对话框
+    self.box(30, 388, 900, 140, "talk")
+    self.box(52, 368, 84, 42, "talk", fill=GOLD)
+    s.create_image(94, 387, image=self.ink.text("小双", "navy"), tags="talk")
+
+    s.bind("<Motion>", self.motion)
+    s.bind("<ButtonPress-1>", self.press)
+    s.bind("<ButtonRelease-1>", self.release)
+    s.bind("<Leave>", lambda _: self.choose(None))
+    for key, step in (("Up", -1), ("Left", -1), ("Down", 1), ("Right", 1)):
+        s.bind(f"<{key}>", lambda _, n=step: self.move(n))
+    for key in ("Return", "space"):
+        s.bind(f"<{key}>", lambda _: self.chosen and self.chosen.fire())
+    root.bind("<Escape>", lambda _: self.back())
+    s.focus_set()
+    self.refresh()
 
 
 class Desk:
@@ -290,141 +348,312 @@ class Desk:
         self.events = queue.SimpleQueue()
         self.preview = None
         self.active = False
-        root.title("小双的夜航   ·   直播控制台")
+        self.results = {}
+        self.since = self.ticked = None
+        root.title("小双直播间")
         root.configure(bg=BG)
-        root.geometry("820x340")
-        root.minsize(744, 340)
         root.resizable(False, False)
         root.protocol("WM_DELETE_WINDOW", self.close)
+        broken = False
         try:
             initial = load()
         except (OSError, ValueError):
-            initial = {}
-            messagebox.showwarning(
-                "本机设置",
-                "无法解密已有设置。请使用保存设置的 Windows 账户，或重新填写。",
-            )
+            initial, broken = {}, True
         self.fields = {
             k: tk.StringVar(value=initial.get(k, ""))
             for k in ("password", "port", "token", "core")
         }
         self.research = tk.BooleanVar(value=initial.get("research") is True)
         self.drama = tk.BooleanVar(value=initial.get("drama") is True)
-        self.classic = tk.BooleanVar(value=initial.get("classic", False))
+        skin = initial.get("skin") or ("classic" if initial.get("classic") else "pixel")
+        if skin not in [key for key, *_ in SKINS]:
+            skin = "pixel"
+        self.skin = tk.StringVar(value=skin)
         build_panel(self, root)
-        self.write(
-            "请先打开 OBS。连接检查和公开开播还需要启动已登录的 OpenBlive Studio。"
-        )
-        self.write("本地彩排使用随包语音和模拟弹幕，不连接直播间。")
-        if not initial:
-            self.write("首次使用请打开右上角「连接设置」，填写后即可保存。")
+        if broken:
+            self.status(
+                "以前的设置打不开",
+                "请换回保存时用的 Windows 账户，或者在「连接设置」里重新填写。",
+                "coral",
+            )
+        elif initial:
+            self.status("准备好啦", "开播前先彩排一次吧，看看画面和声音。")
+        else:
+            self.status("初次见面", "先打开「连接设置」，填好 OBS 密码就能彩排。")
+        self.write("彩排只需要打开 OBS。检查连接和公开开播，还要打开已登录的 OpenBlive Studio。")
+        self.chosen = self.starts["check"] if initial else self.setup
         self.buttons()
         root.after(100, self.poll)
 
-    def refresh(self):
-        self.info.set(
-            ("经典画面" if self.classic.get() else "黄昏电台")
-            + ("    /    Drama 3 情绪语音" if self.drama.get() else "")
-            + "    /    "
-            + ("本机已保存设置" if CONFIG.exists() else "首次使用请设置连接")
+    # ---- 场景
+
+    def box(self, x, y, w, h, tags, fill=BG, line=LINE):
+        """和直播间弹幕同款的像素边框，四角缺一块。"""
+        for inset, color in ((0, DEEP), (3, line), (6, fill)):
+            a, b, c, d = x + inset, y + inset, x + w - inset, y + h - inset
+            for box in ((a + 3, b, c - 3, d), (a, b + 3, c, d - 3)):
+                self.scene.create_rectangle(*box, fill=color, outline="", tags=tags)
+
+    def layers(self):
+        """现在能点的部分。直播时急停始终能点。"""
+        stop = ["stop"] if self.mode == "live" else []
+        if self.modal:
+            return [self.modal, *stop]
+        return ["live" if self.mode == "live" else "home", "corner", *stop]
+
+    def shown(self):
+        return [
+            "live" if self.mode == "live" else "home", "corner", "talk",
+            *(["stop"] if self.mode == "live" else []),
+            *(["log"] if self.logging and not self.modal else []),
+            *([self.modal, "veil"] if self.modal else []),
+        ]
+
+    def arrange(self):
+        shown = self.shown()
+        for layer in ("home", "live", "corner", "stop", "log", "talk", "veil", "set", "ask"):
+            self.scene.itemconfigure(layer, state="normal" if layer in shown else "hidden")
+        if self.modal:
+            self.scene.tag_raise("veil")
+            self.scene.tag_raise("talk" if self.modal == "ask" else self.modal)
+            self.scene.tag_raise(self.modal)
+        # 弹出层挡住别的东西时，急停仍然在最上面
+        self.scene.tag_raise("stop")
+
+    def choose(self, item):
+        if item is not None and (not item.on or item.layer not in self.layers()):
+            item = None
+        if item is self.chosen:
+            return
+        before, self.chosen = self.chosen, item
+        for i in (before, item):
+            if i in self.items:
+                i.paint()
+        self.arrange()
+        self.speak()
+
+    def speak(self):
+        """选中某一项时念它的说明。出错和运行中的状态不能被盖掉。"""
+        title, hint, color = self.words
+        item = self.chosen
+        if self.modal == "set":
+            self.explain(item.about if item else "")
+        elif item and item.about and not self.modal and color != "coral" and (
+            not self.mode or item.layer in ("live", "stop")
+        ):
+            title, hint = item.text, item.about
+        self.say(title, hint, color)
+
+    def say(self, title, hint, color):
+        if self.typing and self.typing[0] == (title, hint, color):
+            return
+        if self.typing and self.typing[1]:
+            self.root.after_cancel(self.typing[1])
+        self.scene.delete("words")
+        spots, w, h = self.ink.layout(hint, 850)
+        image = tk.PhotoImage(width=w, height=h)
+        self.scene.create_image(
+            56, 412, anchor="nw", image=self.ink.text(title, color), tags=("words", "talk")
         )
+        self.scene.create_image(56, 446, anchor="nw", image=image, tags=("words", "talk"))
+        if self.modal == "set":
+            self.scene.itemconfigure("words", state="hidden")
+        self.arrange()
+        self.typing = [(title, hint, color), None, image]
+
+        def step(at=0):
+            # 警告马上全部显示，其他的一个字一个字打出来
+            count = len(spots) if color == "coral" else 2
+            self.ink.stamp(image, "cream", spots[at : at + count])
+            self.typing[1] = (
+                self.root.after(30, step, at + count) if at + count < len(spots) else None
+            )
+
+        step()
+
+    def motion(self, event):
+        found = next(
+            (i for i in reversed(self.items) if i.layer in self.layers() and i.hit(event.x, event.y)),
+            None,
+        )
+        self.choose(found)
+        self.scene.configure(cursor="hand2" if self.chosen else "")
+
+    def press(self, event):
+        self.scene.focus_set()
+        self.motion(event)
+        self.pressed = self.chosen
+        if self.pressed:
+            self.pressed.down = True
+            self.pressed.paint()
+            self.arrange()
+
+    def release(self, event):
+        item, self.pressed = self.pressed, None
+        if not item:
+            return
+        item.down = False
+        if item in self.items:
+            item.paint()
+            self.arrange()
+            # 按下后移开再松手，不算点击
+            if item.hit(event.x, event.y):
+                item.fire()
+
+    def move(self, step):
+        # 键盘不会自动走到急停上，避免误按
+        items = [i for i in self.items if i.on and i.layer in self.layers() and i.style != "stop"]
+        if items:
+            at = items.index(self.chosen) + step if self.chosen in items else 0
+            self.choose(items[at % len(items)])
+
+    def open(self, layer):
+        self.modal = layer
+        self.chosen = self.pressed = None
+        if not self.scene.find_withtag("veil"):
+            self.scene.create_image(0, 0, anchor="nw", image=self.art["veil"], tags="veil")
+
+    def back(self):
+        if self.modal:
+            layer, self.modal, self.chosen, self.pressed = self.modal, None, None, None
+            self.items = [i for i in self.items if i.layer != layer]
+            self.scene.delete(layer)
+            self.scene.focus_set()
+            self.arrange()
+            self.typing and self.typing.__setitem__(0, None)
+            self.speak()
+        elif self.logging:
+            self.toggle_log()
+
+    def ask(self, title, hint, no, yes, fn):
+        """在场景里确认。默认停在「不做」上。"""
+        self.back() if self.modal else None
+        self.open("ask")
+        self.box(310, 214, 340, 136, "ask")
+
+        def accept():
+            self.back()
+            fn()
+
+        first = Item(self, "ask", 322, 228, no, self.back, w=316, h=52)
+        second = Item(self, "ask", 322, 284, yes, accept, w=316, h=52)
+        second.paint()
+        self.chosen = first
+        first.paint()
+        self.arrange()
+        self.say(title, hint, "gold")
+
+    def toggle_log(self):
+        self.logging = not self.logging
+        self.arrange()
+        self.log.see("end")
+
+    def status(self, title, hint="", color="gold"):
+        self.words = title, hint, color
+        if not self.modal:
+            self.chosen and self.chosen.layer != "corner" and self.choose(None)
+            self.speak()
+
+    def refresh(self):
+        name = {key: text for key, text, _ in SKINS}[self.skin.get()]
+        room = f"房间 {launcher.ROOM}" if launcher.ROOM else "还没配置直播间"
+        image = self.ink.text(f"{room} · {name}", "muted")
+        self.scene.delete("info")
+        self.box(916 - image.width() - 32, 368, image.width() + 32, 42, ("info", "talk"))
+        self.scene.create_image(900, 387, anchor="e", image=image, tags=("info", "talk"))
+        self.arrange()
 
     def fields_now(self):
         return dict(
             drama=self.drama.get(),
             research=self.research.get(),
-            classic=self.classic.get(),
+            skin=self.skin.get(),
+            classic=self.skin.get() == "classic",
             **{key: v.get() for key, v in self.fields.items()},
         )
 
-    def settings(self):
-        w = tk.Toplevel(self.root)
-        w.title("连接设置")
-        w.configure(bg=BG)
-        w.transient(self.root)
-        w.grab_set()
-        w.columnconfigure(1, weight=1)
+    def explain(self, text, color="muted"):
+        self.scene.delete("explain")
+        if text:
+            self.scene.create_image(
+                60, 404, anchor="nw", image=self.ink.text(text, color, 840), tags=("explain", "set")
+            )
+
+    def settings(self, problem=""):
+        self.open("set")
+        s = self.scene
+        self.box(30, 20, 900, 500, "set")
+        s.create_image(60, 40, anchor="nw", image=self.ink.text("连接设置", "gold"), tags="set")
+        s.create_image(
+            900, 40, anchor="ne", tags="set",
+            image=self.ink.text("加密保存，只有这个 Windows 账户能打开", "muted"),
+        )
         local = {k: tk.StringVar(value=v.get()) for k, v in self.fields.items()}
         research = tk.BooleanVar(value=self.research.get())
         drama = tk.BooleanVar(value=self.drama.get())
-        classic = tk.BooleanVar(value=self.classic.get())
+        skin = tk.StringVar(value=self.skin.get())
 
         def browse():
             f = filedialog.askopenfilename(
-                parent=w,
+                parent=self.root,
                 title="选择 Live2DCubismCore.dll",
                 filetypes=[("Cubism Core", "Live2DCubismCore.dll")],
             )
             if f:
                 local["core"].set(f)
 
-        for i, (key, text) in enumerate(
+        entries = {}
+        for i, (key, name, width, note) in enumerate(
             [
-                ("password", "OBS WebSocket 密码"),
-                ("token", "OpenBlive 鉴权 Token"),
-                ("port", "OBS 端口（自动）"),
-                ("core", "Cubism Core（自动）"),
+                ("password", "OBS 密码", 640, ""),
+                ("token", "OpenBlive Token", 640, ""),
+                ("port", "OBS 端口", 160, "留空会自动检测"),
+                ("core", "Cubism Core", 480, ""),
             ]
         ):
-            tk.Label(w, text=text, bg=BG, fg=TEXT, font=(FONT, 10)).grid(
-                row=i, column=0, padx=18, pady=12, sticky="w"
+            y = 84 + i * 50
+            s.create_image(60, y + 20, anchor="w", image=self.ink.text(name), tags="set")
+            s.create_rectangle(260, y, 260 + width, y + 40, fill=EDGE, outline="", tags="set")
+            entries[key] = field = tk.Entry(
+                s, textvariable=local[key], show="●" if i < 2 else "", relief="flat", bd=6,
+                bg=DEEP, fg=TEXT, insertbackground=TEXT, highlightthickness=0, font=(FONT, 12),
             )
-            tk.Entry(
-                w,
-                textvariable=local[key],
-                show="●" if i < 2 else "",
-                width=35,
-                relief="flat",
-                bg=CARD,
-                fg=TEXT,
-                insertbackground=TEXT,
-                font=(FONT, 11),
-            ).grid(row=i, column=1, ipady=6, sticky="ew", padx=(0, 15))
-        button(w, "选择", browse).grid(row=3, column=2, padx=(0, 12))
-        tk.Checkbutton(
-            w,
-            text="使用旧版画面（OBS 浏览器源不兼容时）",
-            variable=classic,
-            bg=BG,
-            selectcolor=BG,
-            fg=TEXT,
-            activebackground=BG,
-            activeforeground=TEXT,
-            font=(FONT, 10),
-        ).grid(row=4, columnspan=3, sticky="w", padx=15, pady=10)
-        tk.Checkbutton(
-            w,
-            text="Drama 3 情绪语音（跟随小双的表情和强度）",
-            variable=drama,
-            bg=BG,
-            selectcolor=BG,
-            fg=TEXT,
-            activebackground=BG,
-            activeforeground=TEXT,
-            font=(FONT, 10),
-        ).grid(row=5, columnspan=3, sticky="w", padx=15, pady=(0, 10))
-        tk.Checkbutton(
-            w,
-            text="杂谈科普查证（按量计费，每个主持进程最多查两个预设问题）",
-            variable=research,
-            bg=BG,
-            selectcolor=BG,
-            fg=TEXT,
-            activebackground=BG,
-            activeforeground=TEXT,
-            font=(FONT, 10),
-        ).grid(row=6, columnspan=3, sticky="w", padx=15, pady=(0, 10))
-        tk.Label(
-            w,
-            text="密码和 Token 使用当前 Windows 账户加密保存。端口和 DLL 路径可以留空。",
-            bg=BG,
-            fg=MUTED,
-            font=(FONT, 9),
-        ).grid(row=7, columnspan=3, sticky="w", padx=18, pady=8)
+            s.create_window(
+                263, y + 3, anchor="nw", width=width - 6, height=34, window=field, tags="set"
+            )
+            if note:
+                s.create_image(
+                    276 + width, y + 20, anchor="w", image=self.ink.text(note, "muted"), tags="set"
+                )
+        Item(self, "set", 754, 232, "选择文件", browse, w=146, style="box",
+             about="一般不用填，会自动找到。")
+
+        picks = []
+
+        def pick(x, y, name, about, value, fn):
+            def change():
+                fn()
+                for item in picks:
+                    item.paint()
+                self.arrange()
+
+            picks.append(Item(self, "set", x, y, name, change, style="pick", about=about, value=value))
+
+        s.create_image(60, 314, anchor="w", image=self.ink.text("直播画面"), tags="set")
+        x = 252
+        for key, name, note in SKINS:
+            pick(x, 292, name, note, lambda k=key: skin.get() == k, lambda k=key: skin.set(k))
+            x += picks[-1].area[2] + 24
+        s.create_image(60, 364, anchor="w", image=self.ink.text("声音和内容"), tags="set")
+        pick(252, 342, "情绪语音", "说话的语气跟着小双的表情走。",
+             drama.get, lambda: drama.set(not drama.get()))
+        pick(424, 342, "科普查证", "聊科普时上网查资料，按量计费，每次主持最多查两个预设问题。",
+             research.get, lambda: research.set(not research.get()))
 
         def commit(clear=False):
             values = {key: ("" if clear else var.get()) for key, var in local.items()}
-            values["classic"] = False if clear else classic.get()
+            values["skin"] = "pixel" if clear else skin.get()
+            values["classic"] = values["skin"] == "classic"
             values["research"] = False if clear else research.get()
             values["drama"] = False if clear else drama.get()
             try:
@@ -433,110 +662,104 @@ class Desk:
                 else:
                     save(values)
             except OSError:
-                messagebox.showerror(
-                    "保存失败", "无法写入本机加密设置，未保存。", parent=w
-                )
+                self.explain("没有保存成功，写不进本机的设置文件。", "coral")
                 return
             for key, v in self.fields.items():
                 v.set(values[key])
-            self.classic.set(values["classic"])
+            self.skin.set(values["skin"])
             self.drama.set(values["drama"])
             self.research.set(values["research"])
+            self.back()
             self.refresh()
-            w.destroy()
+            self.status("设置清空了" if clear else "记住啦", "" if clear else "可以去彩排看看效果。")
 
-        button(w, "清除本机设置", lambda: commit(True)).grid(
-            row=8, column=0, padx=16, pady=16
-        )
-        button(w, "保存设置", commit, GOLD, BG).grid(
-            row=8, column=1, columnspan=2, sticky="e", padx=16, pady=16
-        )
-        w.protocol("WM_DELETE_WINDOW", w.destroy)
-
-    def toggle_log(self):
-        self.detailed = not self.detailed
-        if self.detailed:
-            self.log.pack(
-                fill="both",
-                expand=True,
-                after=self.ctl if self.mode == "live" else self.starts[0].master,
-            )
-            self.log.see("end")
-        else:
-            self.log.pack_forget()
-        self.detail.configure(text="收起日志" if self.detailed else "运行日志")
-        self.fit()
-
-    def fit(self):
-        h = 340 + (208 if self.detailed else 0)
-        self.root.geometry(f"{max(self.root.winfo_width(), 820)}x{h}")
+        Item(self, "set", 56, 456, "清除设置", lambda: commit(True), w=150, style="box",
+             about="删掉这台电脑上保存的密码、Token 和选项。")
+        Item(self, "set", 650, 456, "返回", self.back, w=110, style="box", about="不保存，直接回去。")
+        Item(self, "set", 776, 456, "保存", commit, w=124, style="box")
+        for item in self.items:
+            if item.layer == "set":
+                item.paint()
+        self.arrange()
+        self.scene.itemconfigure("words", state="hidden")
+        self.explain(problem, "coral")
+        entries["token" if problem and local["password"].get() else "password"].focus_set()
 
     def reports(self):
         if HOME.exists():
             os.startfile(HOME)
         else:
-            messagebox.showinfo("本场记录", "首次运行后将创建本机记录目录。")
+            self.status("还没有录像", "彩排过一次之后，这里就能打开了。")
 
-    def write(self, text):
+    def write(self, text, alert=False):
         self.log.configure(state="normal")
-        self.log.insert(
-            "end", datetime.now().strftime("%H:%M:%S") + "    " + text + "\n"
-        )
+        self.log.insert("end", datetime.now().strftime("%H:%M:%S") + "   ", "time")
+        self.log.insert("end", text + "\n", "alert" if alert else "")
         self.log.see("end")
         self.log.configure(state="disabled")
 
+    def onair(self, text, color):
+        self.scene.delete("onair")
+        # 画布不会替我们留住图片，计时的图要自己拿着
+        self.clock = self.ink.text(text, color)
+        self.scene.create_image(56, 152, anchor="w", image=self.clock, tags=("onair", "live"))
+        if self.mode != "live":
+            self.scene.itemconfigure("onair", state="hidden")
+
     def buttons(self):
-        if self.mode == "live" and not self.ctl.winfo_manager():
-            self.actions.pack_forget()
-            self.ctl.pack(fill="x", after=self.row, pady=(12, 8))
-            self.fit()
-        elif self.mode != "live" and self.ctl.winfo_manager():
-            self.ctl.pack_forget()
-            self.actions.pack(fill="x", after=self.row, pady=(12, 8))
-            self.fit()
-        for b in self.starts + [self.setup]:
-            b.configure(state="disabled" if self.mode else "normal")
-        for key, b in self.controls.items():
-            b.configure(
-                state="normal"
-                if self.mode == "live" and (key == "stop" or self.active)
-                else "disabled"
-            )
+        for key, item in self.starts.items():
+            item.note(*(("进行中", "gold") if key == self.mode else self.results.get(key, ("", "muted"))))
+            item.enable(not self.mode)
+        self.setup.enable(not self.mode)
+        for key, item in self.controls.items():
+            item.enable(self.mode == "live" and (key == "stop" or self.active))
+        if self.chosen and (not self.chosen.on or self.chosen.layer not in self.layers()):
+            self.chosen = None
+        for item in self.items:
+            item.paint()
+        if not self.active:
+            self.onair("○ 还没开播", "muted")
+        self.arrange()
 
     def run(self, mode):
-        if self.mode:
+        if self.mode or self.modal:
             return
         fields = self.fields_now()
+        if mode == "live" and (launcher.ROOM is None or launcher.OWNER is None):
+            self.status(
+                "还不知道去哪个直播间",
+                "请先在本机设置 STAGE_BILI_ROOM_ID 和 STAGE_BILI_OWNER_UID。",
+                "coral",
+            )
+            return
         try:
-            if mode == "live" and (launcher.ROOM is None or launcher.OWNER is None):
-                raise ValueError("请先在本机设置 STAGE_BILI_ROOM_ID 和 STAGE_BILI_OWNER_UID。")
             cmd, env = options(mode, fields)
         except ValueError as e:
-            messagebox.showinfo("请先设置", str(e))
-            self.settings()
+            self.settings(str(e))
             return
-        if mode == "live" and not messagebox.askyesno(
-            "确认公开开播",
-            f"在 B 站房间 {launcher.ROOM} 公开直播一场？\n\n将先核对账号、弹幕和音画。通过后由小双决定是否开播。本次沿用 5 分钟节目预算。",
-            default="no",
-        ):
+        if mode == "live":
+            self.ask(
+                f"要在房间 {launcher.ROOM} 公开开播吗？",
+                "会先核对账号、弹幕和音画，通过后由小双决定是否开播。这场大约 5 分钟，观众看得到。",
+                "先不开",
+                "公开开播",
+                lambda: self.start(mode, cmd, env, fields),
+            )
+        else:
+            self.start(mode, cmd, env, fields)
+
+    def start(self, mode, cmd, env, fields):
+        if self.mode:
             return
-        self.state.set(
-            {
-                "live": "正在准备公开直播",
-                "stress": "本地彩排中",
-                "check": "正在检查连接",
-            }[mode]
-        )
-        self.summary.set(
-            {
-                "stress": "仅本地录制，不会开播",
-                "check": "检查房间、弹幕、OBS 和主持服务",
-                "live": "保持 OBS 和 OpenBlive 运行",
-            }[mode]
-        )
-        self.write(self.state.get())
+        title, hint = {
+            "live": ("正在准备开播", "先核对账号、弹幕和音画。请保持 OBS 和 OpenBlive 打开。"),
+            "stress": ("彩排中", "大约一分钟。只在本机录制，不会开播。"),
+            "check": ("正在检查连接", "核对房间、弹幕、OBS 和主持服务。"),
+        }[mode]
         self.mode = mode
+        self.since = None
+        self.status(title, hint)
+        self.write(title)
         self.buttons()
         try:
             self.child = subprocess.Popen(
@@ -550,8 +773,9 @@ class Desk:
             )
         except OSError:
             self.mode = None
-            self.state.set("启动失败")
-            self.write("请确认已安装 Windows x64 Python 3.12。")
+            self.results[mode] = ("未通过", "coral")
+            self.status("启动失败", "请确认已安装 Windows 64 位 Python 3.12。", "coral")
+            self.write("请确认已安装 Windows x64 Python 3.12。", True)
             self.buttons()
             return
 
@@ -586,10 +810,15 @@ class Desk:
                 self.command("approve " + version)
             self.hide_preview()
 
-        button(w, "本次允许上屏", approve, GOLD, BG).pack(
-            side="right", padx=10, pady=10
-        )
-        button(w, "关闭预览", self.hide_preview).pack(side="left", padx=10, pady=10)
+        for text, fn, side, ink, bg in (
+            ("本次允许上屏", approve, "right", "navy", GOLD),
+            ("关闭预览", self.hide_preview, "left", "cream", DEEP),
+        ):
+            tk.Button(
+                w, image=self.ink.text(text, ink), command=fn, bg=bg, activebackground=LINE,
+                relief="flat", bd=0, padx=16, pady=6, cursor="hand2", highlightthickness=3,
+                highlightbackground=LINE, highlightcolor=GOLD,
+            ).pack(side=side, padx=10, pady=10)
         w.protocol("WM_DELETE_WINDOW", self.hide_preview)
 
     def hide_preview(self):
@@ -602,24 +831,29 @@ class Desk:
             msg = self.events.get()
             if type(msg) is int:
                 if self.active:
-                    self.state.set("请立即核对停播状态")
-                    self.write("未收到停播确认。请检查 OBS 和 B 站直播中心。")
+                    self.status(
+                        "请立即核对停播状态",
+                        "没有收到停播确认。请马上到 OBS 和 B 站直播中心查看。",
+                        "coral",
+                    )
+                    self.write("未收到停播确认。请检查 OBS 和 B 站直播中心。", True)
+                    self.results[self.mode] = ("待核对", "coral")
                 elif msg:
-                    self.state.set("未完成，请查看日志")
-                    if not self.detailed:
-                        self.toggle_log()
+                    self.status("没有完成", "原因写在上面的日志里，处理好可以再试一次。", "coral")
+                    self.results[self.mode] = ("未通过", "coral")
+                    self.logging = True
                 else:
-                    self.state.set(
-                        {
-                            "check": "连接检查通过",
-                            "stress": "本地彩排通过",
-                            "live": "本场已结束",
-                        }[self.mode]
+                    title, hint = {
+                        "check": ("连接没问题", "可以去彩排一次，或者直接开播。"),
+                        "stress": ("彩排通过", "点右上角「录像」，看看画面和口型。"),
+                        "live": ("本场已结束", "辛苦啦。点右上角「录像」能看这场的记录。"),
+                    }[self.mode]
+                    self.status(title, hint, "aqua")
+                    self.results[self.mode] = (
+                        "已结束" if self.mode == "live" else "已通过",
+                        "aqua",
                     )
                 self.hide_preview()
-                self.summary.set(
-                    "本地彩排只需要 OBS，画面不会公开" if not msg else "请查看下方日志"
-                )
                 self.mode = self.child = None
                 self.active = False
                 self.buttons()
@@ -636,17 +870,29 @@ class Desk:
                     continue
                 self.write(msg)
                 if "正在请求公开开播" in msg:
-                    self.state.set("正在请求开播")
+                    self.status("正在请求开播")
                 if "OBS 已启动推流" in msg:
                     self.active = True
-                    self.state.set("OBS 正在推流")
+                    self.since = time.monotonic()
+                    self.status("正在直播", "OBS 正在推流。观众端能不能看到，请用手机确认。")
                 if "房间已核实停播" in msg:
                     self.active = False
-                    self.state.set("已确认停播")
+                    self.status("已确认停播", "房间已经停播，正在收尾。", "aqua")
                 if "尚未确认下播" in msg:
                     self.active = True
-                    self.state.set("请立即核对停播状态")
+                    self.status(
+                        "请立即核对停播状态",
+                        "还没有确认下播。请马上到 OBS 和 B 站直播中心查看。",
+                        "coral",
+                    )
                 self.buttons()
+        if self.active and self.since and self.words[0] == "正在直播":
+            sec = int(time.monotonic() - self.since)
+            if sec != self.ticked:
+                self.ticked = sec
+                self.onair(f"● 直播中 {sec // 60:02}:{sec % 60:02}", "coral")
+        elif self.active:
+            self.onair("● 请核对状态", "coral")
         self.root.after(100, self.poll)
 
     def command(self, control):
@@ -660,23 +906,27 @@ class Desk:
                 + (
                     "上屏确认"
                     if control.startswith("approve ")
-                    else self.controls[control].cget("text")
+                    else self.controls[control].text
                 )
                 + "，等待节目响应。"
             )
         except (OSError, ValueError):
-            self.write("控制通道已断开，请检查 OBS 和 B 站直播中心。")
+            self.status("控制断开了", "请马上到 OBS 和 B 站直播中心查看。", "coral")
+            self.write("控制通道已断开，请检查 OBS 和 B 站直播中心。", True)
 
     def close(self):
-        if self.mode:
-            if self.mode == "live" and messagebox.askyesno(
-                "本场仍在运行", "要急停本场吗？将保留窗口直到流程结束。", default="no"
-            ):
-                self.command("stop")
-            elif self.mode != "live":
-                messagebox.showinfo("正在运行", "请等待本地检查或彩排结束再关闭窗口。")
-            return
-        self.root.destroy()
+        if self.mode == "live":
+            self.ask(
+                "还在直播，要急停吗？",
+                "窗口会留着，等确认下播后才能关。平时请用「正常收尾」。",
+                "不急停",
+                "急停",
+                lambda: self.command("stop"),
+            )
+        elif self.mode:
+            self.status("还没忙完", "等检查或彩排结束，就能关窗口了。")
+        else:
+            self.root.destroy()
 
 
 if __name__ == "__main__":

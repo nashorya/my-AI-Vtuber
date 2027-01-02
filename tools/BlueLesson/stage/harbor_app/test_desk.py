@@ -1,5 +1,6 @@
 """Run with Python 3.12 in harbor_app. No account or OBS required."""
 
+import json
 import os
 import unittest
 from pathlib import Path
@@ -46,6 +47,7 @@ class LaunchTests(unittest.TestCase):
                 self.assertNotIn("HER_BILI_ROOM_FILE", env)
                 self.assertNotIn("XS_HARBOR_URL", env)
                 self.assertEqual(env["XS_HARBOR"], "1")
+                self.assertEqual(env["XS_STAGE_SKIN"], "pixel")
                 for key in ("password", "token"):
                     self.assertNotIn(self.settings[key], str(cmd))
                     self.assertNotIn(
@@ -87,6 +89,19 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(env["XS_HARBOR"], "0")
         with self.assertRaises(ValueError):
             desk.options("live", self.settings)
+
+    def test_skin_choice(self):
+        for skin, harbor, name in (("pixel", "1", "pixel"), ("night", "1", "night"), ("classic", "0", "pixel")):
+            fields = {**self.settings, "skin": skin, "classic": skin == "classic"}
+            with patch.dict(os.environ, XS_STAGE_SKIN="other"):
+                _, env = desk.options("stress", fields)
+            self.assertEqual((env["XS_HARBOR"], env["XS_STAGE_SKIN"]), (harbor, name))
+
+    def test_every_character_has_a_pixel_glyph(self):
+        drawn = json.loads((desk.ART / "ink.json").read_text("utf8"))["chars"]
+        text = Path(desk.__file__).read_text("utf8")
+        missing = {c for c in text if c.isprintable()} - set(drawn)
+        self.assertFalse(missing, "改了界面文字后请重新运行 make_console.py")
 
     def test_no_plaintext_storage(self):
         with (

@@ -17,6 +17,8 @@ from pathlib import Path
 
 BASE = "Xiaoshuang-PK-Voice-Win64"
 DIGEST = "694c9753c5ef7a417bdeffda9ce1969f70389172dab786f56ab4a91901a49c25"
+# 同一套底包的静音版，人声样例全部置零。用它彩排只验画面，不验人声
+SILENT_DIGEST = "eea9712ec4ed00deb3bd012c70a7ab715fc29e6618eae37565da349752daf50c"
 RENDER = [
     "numpy==2.5.5",
     "Pillow==13.0.0",
@@ -26,10 +28,25 @@ RENDER = [
 ]
 
 
+def remember(installed, src):
+    """底包整包校验通过后，记下每个文件的散列，以后启动不用再找 ZIP。"""
+    with zipfile.ZipFile(src) as z:
+        files = {
+            n: hashlib.sha256(z.read(n)).hexdigest()
+            for n in z.namelist()
+            if not n.endswith("/")
+        }
+    tmp = installed / "kit-files.tmp"
+    tmp.write_text(json.dumps(files), encoding="utf-8")
+    tmp.replace(installed / "kit-files.json")
+
+
 def unpack(root):
     installed = root / "XS-Voice-Local"
     if (installed / "kit").is_dir():
         digest_path = Path(__file__).with_name("kit.json")
+        if not digest_path.exists():
+            digest_path = installed / "kit-files.json"
         if digest_path.exists():
             for name, digest in json.loads(
                 digest_path.read_text(encoding="utf-8")
@@ -41,7 +58,9 @@ def unpack(root):
                     if hashlib.file_digest(source, "sha256").hexdigest() != digest:
                         raise SystemExit("直播包文件不匹配 " + name)
             return installed
+    beside = os.getenv("XS_KIT_HOME")
     paths = [
+        *([Path(beside) / (BASE + ".zip")] if beside else []),
         root / (BASE + ".zip"),
         root / "Downloads" / (BASE + ".zip"),
         Path.cwd() / (BASE + ".zip"),
@@ -49,7 +68,7 @@ def unpack(root):
     ]
     src = next((p for p in paths if p.is_file()), None)
     if not src:
-        src = paths[0]
+        src = root / (BASE + ".zip")
         print("未找到完整包，从你服务器下载到", src, flush=True)
         with tempfile.TemporaryDirectory(dir=root) as t:
             tmp = Path(t) / "download.zip"
@@ -61,9 +80,9 @@ def unpack(root):
                 raise SystemExit("完整包校验失败，已停止。")
             tmp.rename(src)
     with src.open("rb") as f:
-        if hashlib.file_digest(f, "sha256").hexdigest() != DIGEST:
+        if hashlib.file_digest(f, "sha256").hexdigest() not in (DIGEST, SILENT_DIGEST):
             raise SystemExit(
-                "ZIP checksum mismatch. Download the full PK Voice Win64 build again."
+                "底包校验失败，请重新拷贝 " + BASE + ".zip。"
             )
     kit = root / "XS-Voice-Local"
     kit.mkdir(exist_ok=True)
@@ -83,11 +102,38 @@ def unpack(root):
                         + item.filename
                         + ". Please rename the kit directory and retry."
                     )
+        remember(kit, src)
         return kit
     folder = kit / "kit"
     with zipfile.ZipFile(src) as z:
         z.extractall(folder)
+    remember(kit, src)
     return kit
+
+
+ATLAS_SCRIPT = """
+import sys
+from pathlib import Path
+from PIL import Image
+source, target = map(Path, sys.argv[1:])
+image = Image.open(source).convert("RGBA")
+assert image.size == (8192, 8192)
+tmp = target.with_suffix(".tmp")
+image.resize((4096, 4096), Image.Resampling.LANCZOS).save(tmp, "WEBP", quality=92, method=4)
+tmp.replace(target)
+"""
+
+
+def prepare_atlas(kit, root, folder, py):
+    """皮套贴图不随公开构建分发，第一次运行时从本机底包缩小得到。"""
+    target = folder / "web_scene" / "atlas.webp"
+    if target.exists():
+        return
+    made = root / "atlas-4096-v1.webp"
+    if not made.is_file():
+        print("第一次运行，正在准备小双的贴图…", flush=True)
+        py("-c", ATLAS_SCRIPT, str(kit / "Ready/Blue-R15-HD.8192/texture_00.png"), str(made))
+    shutil.copyfile(made, target)
 
 
 def locate():
@@ -1335,24 +1381,34 @@ def install_pacing(kit, folder):
     )
     old = kit / "win-x64" / "Rehearsal.exe"
     exe = folder / "Rehearsal.exe"
+    if data["chunks"] is None:
+        # 公开构建没有底包，不能做差分，直接带上完整的音画模块
+        shutil.copyfile(Path(__file__).with_name("Rehearsal.exe"), exe)
+    else:
+        patch_exe(old, exe, data["chunks"])
+    with exe.open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != RELAY_SHA:
+            raise SystemExit("新版音画模块校验失败，已停止。")
+    shutil.copyfile(old.with_name("WebRtcVad.dll"), folder / "WebRtcVad.dll")
+    return exe
+
+
+def patch_exe(old, exe, chunks):
+    import base64
+
     with old.open("rb") as before, exe.open("xb") as after:
         if (
             hashlib.file_digest(before, "sha256").hexdigest()
             != "71b541654bd886950501f455178505c7ada049d03d3e0323ca50b0aa396d7261"
         ):
             raise SystemExit("原版音画模块不匹配，未修改安装目录。")
-        for part, length in data["chunks"]:
+        for part, length in chunks:
             if type(part) is int:
                 before.seek(part)
                 if length != after.write(before.read(length)):
                     raise SystemExit("音画模块读取不完整。")
             else:
                 after.write(base64.b64decode(part, validate=True))
-    with exe.open("rb") as f:
-        if hashlib.file_digest(f, "sha256").hexdigest() != RELAY_SHA:
-            raise SystemExit("新版音画模块校验失败，已停止。")
-    shutil.copyfile(old.with_name("WebRtcVad.dll"), folder / "WebRtcVad.dll")
-    return exe
 
 
 def pacing_exe(kit):
@@ -1388,6 +1444,7 @@ def private_stress(exe, root):
             "OBS test tone missing or clipped",
             "OBS test has unexpected audio",
             "short OBS test recording",
+            "静音彩排检测到声音或缺少连续动作",
             "实际渲染速度不足",
             "录制文件中未检测到连续的 Blue 动作或测试语音",
             "未满足实时录制条件，请核对压测报告中的渲染、传输和布局数据",
@@ -1399,6 +1456,9 @@ def private_stress(exe, root):
         raise SystemExit(1) from None
     if report.get("passed") is not True or report.get("public_broadcast") is not False:
         raise SystemExit("本地录制验证未通过。")
+    if report.get("silent_fixture"):
+        stamp = root / "silent-visual-passed.json"
+        print("静音底包，只验证了画面，没有验证人声。", flush=True)
     stamp.write_text(
         json.dumps({"build": RELAY_SHA, "folder": out.name}), encoding="utf-8"
     )
@@ -1540,6 +1600,7 @@ def prepare(live, blue_only=False, stress=False, retry=False):
         )
         if not blue_only:
             install_pacing(kit, Path(patch_dir))
+            prepare_atlas(kit, root, Path(patch_dir), py)
             env["XS_RELAY_DIR"] = patch_dir
         env["PYTHONPATH"] = patch_dir + os.pathsep + env["PYTHONPATH"]
         if env.get("XS_HARBOR") != "1" or blue_only:

@@ -3,7 +3,7 @@
 const assert=require("node:assert/strict");
 const fs=require("node:fs"), path=require("node:path"), vm=require("node:vm");
 const {chromium}=require("playwright");
-const src=fs.readFileSync(path.join(__dirname,"live.js"),"utf8");
+const src=["night_view.js","live.js"].map(f=>fs.readFileSync(path.join(__dirname,f),"utf8")).join("\n");
 function packet(op,id,offset=0,count=0,sample=12000){
   const data=new ArrayBuffer(op===9?17+count*2:op===10?13:9);
   const dv=new DataView(data);

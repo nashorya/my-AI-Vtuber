@@ -426,9 +426,14 @@ def run(args):
             ).board
         master = bool(air and pk is None and not args.monitor)
         if master and os.getenv("XS_HARBOR") == "1":
-            from web_scene.live import WebActor
+            from web_scene.live import WebActor, pixel_skin
 
-            actor = WebActor(args.ready, air=True)
+            if tiers is None and pixel_skin():
+                # 榜单画在同一个页面里，不另开端口
+                from tier_screen import TierBoard
+
+                tiers = TierBoard(stage=True)
+            actor = WebActor(args.ready, air=True, tiers=tiers)
         elif master:
             from blue_worker import BlueWorker
 

@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import math
+import os
 import secrets
 import threading
 import time
@@ -16,6 +17,7 @@ from obs_pipe import SoundClock
 from program import ANSWERS, NAMES
 from record import BLOCK, FPS
 from showboard import curve
+from tier_screen import thumbnail
 from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Response
@@ -24,6 +26,19 @@ from websockets.sync.server import serve
 from .geometry import WebMesh
 
 ROOT = Path(__file__).parent
+PIXEL = ROOT / "pixel"
+MIME = {
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".woff2": "font/woff2",
+}
+
+
+def pixel_skin():
+    """像素直播间为默认画面。XS_STAGE_SKIN=night 换回原来的夜航画面。"""
+    return os.getenv("XS_STAGE_SKIN", "pixel") != "night"
 
 
 def encoded(data):
@@ -36,6 +51,34 @@ def pack(obj):
     )
 
 
+def atlas():
+    # 皮套贴图不进仓库，由安装包提供
+    return (ROOT / "atlas.webp").read_bytes()
+
+
+def pixel_page():
+    def read(name):
+        return (ROOT / name).read_text(encoding="utf-8")
+
+    html = (PIXEL / "index.html").read_text(encoding="utf-8")
+    for mark, name in (("<!-- webgl -->", "webgl.js"), ("<!-- live -->", "live.js")):
+        if html.count(mark) != 1:
+            raise ValueError("像素画面文件不完整")
+        html = html.replace(mark, f"<script>{read(name)}</script>")
+    return html.encode()
+
+
+def pixel_assets():
+    return {
+        "app/" + path.relative_to(PIXEL).as_posix(): (
+            MIME[path.suffix],
+            path.read_bytes(),
+        )
+        for path in PIXEL.rglob("*")
+        if path.suffix in MIME
+    }
+
+
 def page(air):
     def read(name):
         return (ROOT / name).read_text(encoding="utf-8")
@@ -45,6 +88,7 @@ def page(air):
         [
             read("webgl.js"),
             read("stage.js").split("async function startPreview")[0],
+            read("night_view.js"),
             read("live.js"),
         ]
     )
@@ -55,7 +99,7 @@ def page(air):
     return html.replace("</body>", f"<script>{js}</script></body>").encode()
 
 
-def panel(screen, t, targets):
+def panel(screen, t, targets, *, sheet=True):
     p = screen.p
     waiting = (
         "稍事休息"
@@ -65,6 +109,7 @@ def panel(screen, t, targets):
         else ""
     )
     data = {
+        "program": p.scene,
         "scene": "talk",
         "chat": [],
         "gift": None,
@@ -143,6 +188,9 @@ def panel(screen, t, targets):
             pts = data["paths"][j][1]
             x, y = pts[round(min(1, progress - j) * (len(pts) - 1))]
             targets["pen"] = (x / 1000, y / 600)
+    elif p.scene == "portrait" and not sheet:
+        # 像素画面自己排榜单和头像，不需要整张画板图
+        targets["pen"] = (0.5, 0.48)
     else:
         # Use the program's existing moderated board and invalidate it on every
         # consent, withdrawal or scene edge, independent of the refresh rate.
@@ -169,7 +217,7 @@ def panel(screen, t, targets):
 class WebActor:
     harbor = True
 
-    def __init__(self, ready, *, air=False, calibration=False):
+    def __init__(self, ready, *, air=False, calibration=False, tiers=None):
         if air and calibration:
             raise ValueError("禁止在直播中校准")
         self.mesh = WebMesh(Path(ready))
@@ -183,6 +231,9 @@ class WebActor:
         self.serial = 0
         self.seen = time.monotonic()
         self.failure = None
+        self.pixel = pixel_skin()
+        self.tiers = tiers if self.pixel else None
+        self.board = self.board_key = None
         self.calibration = calibration
         self.complete = threading.Event()
         self.prefix = "/" + secrets.token_hex(24) + "/"
@@ -197,6 +248,7 @@ class WebActor:
             render_pose(REST.copy(), 9),
             0,
             {
+                "program": "talk",
                 "scene": "talk",
                 "chat": [],
                 "gift": None,
@@ -208,11 +260,17 @@ class WebActor:
             },
         )
         self.assets = {
-            "": ("text/html; charset=utf-8", page(air)),
-            "atlas.webp": ("image/webp", (ROOT / "atlas.webp").read_bytes()),
-            "harbor-night.png": ("image/png", (ROOT / "harbor-night.png").read_bytes()),
+            "": ("text/html; charset=utf-8", pixel_page() if self.pixel else page(air)),
+            "atlas.webp": ("image/webp", atlas()),
             "mesh": ("application/json", pack(init).encode()),
         }
+        if self.pixel:
+            self.assets.update(pixel_assets())
+        else:
+            self.assets["harbor-night.png"] = (
+                "image/png",
+                (ROOT / "harbor-night.png").read_bytes(),
+            )
         self.server = serve(
             self.connected,
             "127.0.0.1",
@@ -270,13 +328,22 @@ class WebActor:
                 self.seen = time.monotonic()
                 self.ready.set()
             previous = -1
+            shown_board = None
             pending = False
             while not self.closing:
                 with self.condition:
-                    if not self.controls and (pending or self.serial == previous):
+                    if (
+                        not self.controls
+                        and self.board is shown_board
+                        and (pending or self.serial == previous)
+                    ):
                         self.condition.wait(0.008)
                     out = list(self.controls)
                     self.controls.clear()
+                    # 撤回不等上一帧的回执，并且一定排在新画面之前
+                    if self.board is not shown_board:
+                        shown_board = self.board
+                        out.append(shown_board)
                     if not pending and self.serial != previous:
                         previous = self.serial
                         out.append(self.last)
@@ -326,13 +393,36 @@ class WebActor:
             self.serial += 1
             self.condition.notify_all()
 
+    def show_board(self, p):
+        """已获准的头像和榜单。只在变化时发，不随每帧重复图片。"""
+        if self.tiers is None:
+            return
+        state = self.tiers.snapshot()
+        entries = p.entries
+        look = (
+            state["visible"]
+            and p.scene == "portrait"
+            and p.approved
+            and entries.image is not None
+            and entries.current not in self.tiers.owners
+        )
+        key = (state["rev"], entries.version if look else None)
+        if key == self.board_key:
+            return
+        board = {"tiers": state, "look": thumbnail(entries.image) if look else None}
+        with self.condition:
+            self.board_key = key
+            self.board = pack({"board": board})
+            self.condition.notify_all()
+
     def make(self, pose, t, ui):
         xy, extra, meta = self.mesh.packet(pose, t)
         return pack(dict(xy=encoded(xy), accents=encoded(extra), **meta, **ui))
 
     def frame(self, screen, level, caption, t):
         targets = {"chat": (0.55, 0.49), "gift": (0.5, 0.23)}
-        ui = panel(screen, t, targets)
+        ui = panel(screen, t, targets, sheet=self.tiers is None)
+        self.show_board(screen.p)
         if not ui["notice"]:
             ui["caption"] = caption
         rig = screen.idle if screen.p.recovery else screen.rig

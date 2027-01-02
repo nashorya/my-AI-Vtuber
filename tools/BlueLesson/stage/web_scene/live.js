@@ -1,16 +1,14 @@
 "use strict";
 const link=new WebSocket(location.href.replace("http:","ws:")+"feed");
 link.binaryType="arraybuffer";
-const audio=new AudioContext(), overlay=new Overlay(), texture=new Image();
-texture.src="atlas.webp";
-const mesh=Promise.all([fetch("mesh").then(r=>r.json()),texture.decode(),el("bg-paint").decode(),audio.resume()]);
-const sheet=document.createElement("img");
-sheet.id="sheet";sheet.hidden=true;
-el("ink").after(sheet);
-for(const name of ["notice","vote"]){
-  const item=document.createElement("div");item.id=name;stage.append(item);
+const audio=new AudioContext();
+// The selected page supplies view: root, load, draw, board, clear, stale, lost.
+const mesh=Promise.all([view.load(),audio.resume()]);
+let clip, stamp=performance.now(), testing=false, loaded=false;
+function draw(frame){
+  view.draw(frame);
+  stamp=performance.now();
 }
-let avatar, clip, lastPaths="", lastSheet="", stamp=performance.now(), testing=false, loaded=false;
 function tellHost(message){
   if(link.readyState===WebSocket.OPEN)link.send(message);
 }
@@ -146,11 +144,6 @@ class StagePcm {
   }
 }
 const voiceStream=new StagePcm(audio,tellHost);
-function clearBoard(){
-  lastSheet="";sheet.hidden=true;sheet.removeAttribute("src");
-  label(el("subtitle"),"");el("chat").replaceChildren();overlay.chatKey="";
-  el("gift").hidden=true;label(el("vote"),"");el("paper").style.visibility="hidden";
-}
 function sound(pcm,start=0){
   voiceStream.stop("cancelled");
   stopClip();
@@ -165,35 +158,13 @@ function verifySync(){
   const signal=new Int16Array(60000);
   for(let i=0;i<12000;i++)signal[i+12000]=signal[i+36000]=3100*Math.sin(2*Math.PI*i/24);
   sound(signal,s);
-  stage.style.visibility="hidden";stage.classList.remove("ready");
+  view.root.style.visibility="hidden";view.root.classList.remove("ready");
   function color(){
     const i=Math.floor((audio.currentTime-s)*2);
     document.body.style.background=["#a62d39","#23a264","#263dac","#23a264","#a62d39"][i]||"#111";
     if(i>=5)tellHost("done");else requestAnimationFrame(color);
   }
   color();
-}
-function draw(f){
-  const drawing=f.scene==="draw";
-  if(canvas.width!==(drawing?512:960)){
-    canvas.width=drawing?512:960;canvas.height=drawing?480:900;
-  }
-  avatar.draw(binary(f.xy,Int16Array),binary(f.accents,Float32Array),f);
-  if(drawing){
-    label(document.querySelector(".paper-title"),f.title);
-    const key=JSON.stringify(f.paths);
-    if(key!==lastPaths){overlay.setPaths(f.paths);lastPaths=key;}
-    if(f.sheet!==lastSheet){
-      lastSheet=f.sheet;
-      sheet.hidden=!f.sheet;
-      if(f.sheet)sheet.src="data:image/jpeg;base64,"+f.sheet;
-      else sheet.removeAttribute("src");
-    }
-  }
-  overlay.update(f);
-  el("paper").style.visibility=drawing?"visible":"hidden";
-  label(el("vote"),f.poll);label(el("notice"),f.notice);
-  stamp=performance.now();
 }
 link.onmessage=async({data})=>{
   try{
@@ -202,33 +173,34 @@ link.onmessage=async({data})=>{
       else sound(new Int16Array(data));
       return;
     }
-    if(data==="clear"){clearBoard();return;}
+    if(data==="clear"){view.clear();return;}
     if(data==="verify"&&testing){verifySync();return;}
     if(!loaded){
       const [m]=await mesh;
       testing=m.calibration;
       if(audio.state!=="running")throw Error("audio");
-      avatar=new BlueRenderer(canvas,texture,m.meshes,binary(m.uv,Float32Array),binary(m.indices,Uint16Array));
       draw(JSON.parse(data));
-      if(!testing)stage.classList.add("ready");
+      if(!testing)view.root.classList.add("ready");
       loaded=true;
       requestAnimationFrame(()=>{tellHost("ready");tellHost("pcm2");});
     }else {
-      draw(JSON.parse(data));
+      const message=JSON.parse(data);
+      // Consent board. Not a picture, so it takes no acknowledgement.
+      if(message.board){view.board(message.board);return;}
+      draw(message);
       requestAnimationFrame(()=>tellHost("ack"));
     }
   }catch(e){console.error(e);voiceStream.stop("error");stopClip();tellHost("error");if(loaded)link.close();}
 };
 function recover(){
   clearInterval(watchDisplay);
-  voiceStream.stop();stopClip();clearBoard();
+  voiceStream.stop();stopClip();view.lost();
   if(audio.state!=="closed")audio.close().catch(()=>{});
   if(loaded)setTimeout(()=>location.reload(),400);
 }
-canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();voiceStream.stop("cancelled");stopClip();link.close();});
 link.onclose=recover;
 const watchDisplay=setInterval(()=>{
   if(!loaded||testing)return;
   const dt=performance.now()-stamp;
-  if(dt>1000){clearBoard();label(el("notice"),"稍等一下");}
+  if(dt>1000)view.stale();
 },400);

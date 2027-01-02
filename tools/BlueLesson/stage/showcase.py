@@ -59,7 +59,16 @@ class Script:
             p.ingest(dict(source="simulation", sender=name, uid=uid, text=text))
 
         def replay(index, flow):
-            data = speech((self.folder / f"voice-{index + 1}.pcm").read_bytes())
+            raw = (self.folder / f"voice-{index + 1}.pcm").read_bytes()
+            if raw and len(raw) % 2 == 0 and not any(raw):
+                # Only the offline fixture uses silent timing placeholders.
+                import numpy as np
+                from record import BLOCK
+
+                frames = (len(raw) // 2 + BLOCK - 1) // BLOCK
+                data = (np.zeros(frames * BLOCK, np.float32), np.zeros(frames, np.float32))
+            else:
+                data = speech(raw)
             # Only the line and performance are archived. Directions are simulated.
             return (
                 dict(self.rows[index]["decision"], flow=flow),

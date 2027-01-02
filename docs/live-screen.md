@@ -1,5 +1,7 @@
 # 像素直播间 · 画面接入说明
 
+**2027-01-02　像素直播间已接入。** 默认画面由 `web_scene/pixel/` 提供，用 `XS_STAGE_SKIN=night` 换回夜航画面。每帧新增 `program`。头像榜单和正在看的头像经同一条 `feed` 以 `{"board":{"tiers":…,"look":…}}` 单独发送，只在变化时发，排在新画面之前，不需要 `ack`。`look` 是已获准、尚未定档的缩略图。公开场默认启用这张内置榜单，不另开端口。`call` 仍未接线，因为启用连线时不走这个页面。`web_scene/pixel/` 由 my-ai-wife 的 `live-ui/export_live.py` 导出，不在本仓库直接修改。
+
 给 Claude 的交接。本文记录桌面程序已经送出的数据和仍缺的字段。只涉及画面输入，沿用工作站原有主持、授权、语音和 OBS 流程。页面不控制开播、分档审批、邀请或 PK。
 
 **先用 [合成样例](live-screen.examples.json) 回放。** 文件有三个数组，逐个取元素。文件外层只用于测试，不出现在网络上。`feedUi` 是从实际画面帧取出的显示字段，`tierState` 是独立头像榜单的公开响应，`proposed` 是还没接入传输的节目和连线状态草案。样例中的图像是 4×4 纯色测试块。
@@ -70,7 +72,7 @@
 
 **当前限制**　[pk_stage.py](../tools/BlueLesson/stage/pk_stage.py) 的 `Desk.snapshot()` 提供进程内状态。启用连线适配器时 `studio.py` 走另一条合成路径，当前 `feed` 不发送连线 JSON。模型提出的 `link` 请求、`State.view()` 中的可操作选项和邀请对象都不可作为已接通的证据。
 
-**供 Claude 联调的草案**　建议后续由后台在显示快照上补两个字段，示例可先在本地直接喂给画面。下面的 `program`、`call` 目前均未接线。没有字段时保持原布局，不显示假的连线或分数。
+**供 Claude 联调的草案**　建议后续由后台在显示快照上补两个字段，示例可先在本地直接喂给画面。下面的 `program` 已经接线，`call` 尚未接线。没有字段时保持原布局，不显示假的连线或分数。
 
 ```jsonl
 {"program":"talk","call":{"phase":"linked","audioReady":true}}

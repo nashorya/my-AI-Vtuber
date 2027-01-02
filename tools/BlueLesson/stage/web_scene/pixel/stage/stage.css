@@ -1,0 +1,767 @@
+/* 小双 · 星夜窗边配信画面（VTuber Stream Overlay System）
+ * 1. 景深：会动的窗外 → 房间（窗洞透明）→ 灯光 → 画板 / 角色 → 前景桌面 → 弹幕与字幕
+ * 2. 冷色夜光配暖色小灯，衬托 Blue V3 的金发与蓝白服装；互动层沿用矢车菊蓝 + 暖蜜金
+ * 3. 弹幕空场零占位，有发言时才出现；画面内不放后台信息
+ */
+
+:root {
+  --blue-primary: #457be0;
+  --blue-deep: #1b2c4b;
+  --blue-ink: #17233b;
+  --blue-soft: #7aa7f7;
+  --blue-mist: rgba(235, 244, 255, 0.78);
+  --honey-gold: #f2b857;
+  --coral-warm: #e05d44;
+  --pearl-white: rgba(255, 255, 255, 0.88);
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "SFMono-Regular", "Consolas", monospace;
+}
+
+@layer reset {
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #131720;
+  font-family: var(--font-sans);
+  color: var(--blue-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+body:not(.replay-shell) {
+  position: fixed;
+  inset: 0;
+}
+
+#stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: 0 0;
+  overflow: hidden;
+  background: #101a3c;
+}
+
+/* ===== L0: 星夜窗边布景（set/build_set.py 渲染，set/set.js 驱动） ===== */
+.set-layer {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+  display: block;
+  pointer-events: none;
+}
+.set-sky { z-index: 0; }
+.set-room { z-index: 1; }
+.set-glow { z-index: 2; mix-blend-mode: screen; }
+
+.set-front {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+}
+.set-front img { width: 1920px; height: 1080px; display: block; }
+.set-front canvas { position: absolute; }
+#stage:not([data-scene="talk"]) .set-front { display: none; }
+
+/* 顶部居中 PK 对抗进度条（蓝珊瑚碰撞光效） */
+.pk-ribbon {
+  position: absolute;
+  top: 36px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  width: 640px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 18px 8px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1.5px solid rgba(108, 156, 240, 0.45);
+  box-shadow: 0 10px 26px rgba(36, 66, 122, 0.13);
+  backdrop-filter: blur(12px);
+}
+
+.pk-badge {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #457be0 0%, #e05d44 100%);
+  color: #ffffff;
+}
+
+.pk-side {
+  font-size: 18px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.pk-side.self { color: var(--blue-primary); }
+.pk-side.peer { color: var(--coral-warm); }
+
+.pk-track {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffd4ca 0%, #f59580 100%);
+  overflow: visible;
+}
+
+.pk-fill {
+  height: 100%;
+  width: 50%;
+  border-radius: 999px 0 0 999px;
+  background: linear-gradient(90deg, #457be0 0%, #76adff 100%);
+  transition: width 0.32s ease;
+}
+
+.pk-spark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -52%);
+  font-size: 18px;
+  color: #fff8e7;
+  text-shadow: 0 0 8px #f59e0b, 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: left 0.32s ease;
+}
+
+/* ===== L2: 桌面内容主窗（拟态手绘板窗口，带纸胶带与晴空蓝外框） ===== */
+.sketch-window {
+  position: absolute;
+  left: 50px;
+  top: 104px;
+  width: 1308px;
+  height: 834px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  border-radius: 28px;
+  background: linear-gradient(145deg, rgba(223, 237, 255, 0.94) 0%, rgba(245, 250, 255, 0.96) 100%);
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 22px 52px rgba(34, 62, 114, 0.16),
+    inset 0 0 0 1.5px rgba(104, 152, 236, 0.32);
+}
+
+.window-tape {
+  position: absolute;
+  top: -9px;
+  width: 86px;
+  height: 20px;
+  border-radius: 4px;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(130, 178, 252, 0.58),
+    rgba(130, 178, 252, 0.58) 6px,
+    rgba(255, 255, 255, 0.72) 6px,
+    rgba(255, 255, 255, 0.72) 12px
+  );
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 2px 6px rgba(45, 78, 138, 0.12);
+  pointer-events: none;
+}
+
+.window-tape.tl { left: 56px; transform: rotate(-2.5deg); }
+.window-tape.tr { right: 64px; transform: rotate(2.2deg); }
+
+.board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px 12px 16px;
+}
+
+.board-head-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.macaron-dots {
+  display: inline-flex;
+  gap: 7px;
+  margin-right: 4px;
+}
+
+.macaron-dots i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: block;
+}
+
+.macaron-dots i:nth-child(1) { background: #ff9aa2; }
+.macaron-dots i:nth-child(2) { background: #fcd36a; }
+.macaron-dots i:nth-child(3) { background: #74a8fa; }
+
+.board-title {
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--blue-deep);
+}
+
+.board-round {
+  font-size: 18px;
+  font-weight: 700;
+  padding: 3px 13px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(92, 142, 232, 0.34);
+  color: var(--blue-primary);
+}
+
+.board-round:empty {
+  display: none;
+}
+
+.board-badge {
+  font-size: 21px;
+  font-weight: 800;
+  padding: 4px 16px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fff6e5 0%, #ffead6 100%);
+  border: 1.5px solid rgba(236, 152, 78, 0.48);
+  color: var(--coral-warm);
+}
+
+.board-badge:empty {
+  display: none;
+}
+
+.board-surface {
+  position: relative;
+  flex: 1;
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 1px 1px, rgba(96, 138, 214, 0.14) 1.2px, transparent 0) 0 0 / 26px 26px,
+    #fffefb;
+  border: 1.5px solid rgba(118, 162, 238, 0.28);
+  box-shadow: inset 0 2px 10px rgba(64, 104, 178, 0.05);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+#ink {
+  width: 100%;
+  height: 100%;
+  max-width: 1000px;
+  max-height: 600px;
+  display: block;
+}
+
+/* 从夯到拉五档头像锐评展示台 */
+.avatar-sheet {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 28px;
+  padding: 28px 36px;
+  background:
+    radial-gradient(circle at 1px 1px, rgba(96, 138, 214, 0.11) 1.2px, transparent 0) 0 0 / 26px 26px,
+    #fdfeff;
+  align-items: center;
+}
+
+.tier-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.tier-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 16px;
+  border-radius: 14px;
+  background: #f2f6fc;
+  border: 1.5px solid rgba(112, 152, 224, 0.2);
+  font-size: 21px;
+  font-weight: 800;
+  color: #546685;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.tier-row em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.tier-row.t-s em { background: #ef6b53; }
+.tier-row.t-a em { background: #4b82e6; }
+.tier-row.t-b em { background: #34a88e; }
+.tier-row.t-c em { background: #8c9bb5; }
+.tier-row.t-d em { background: #a899c4; }
+
+.tier-row.is-picked {
+  background: #e9f2ff;
+  border-color: #4b82e6;
+  color: var(--blue-deep);
+  transform: translateX(8px);
+  box-shadow: 0 8px 20px rgba(69, 123, 224, 0.18);
+}
+
+.board-sheet { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+
+/* 手绘版的分级栏太窄，不显示累积头像 */
+.tier-shelf { display: none; }
+
+.avatar-spotlight {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.avatar-sheet-frame {
+  width: 380px;
+  height: 380px;
+  border-radius: 30px;
+  background: #ffffff;
+  border: 3px solid #d5e5ff;
+  box-shadow: 0 16px 36px rgba(48, 82, 148, 0.13);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.avatar-sheet-frame svg,
+.avatar-sheet-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.avatar-sheet-meta {
+  font-size: 19px;
+  font-weight: 700;
+  color: #4d648d;
+  padding: 5px 16px;
+  border-radius: 999px;
+  background: #eef4fd;
+}
+
+/* ===== L3: Blue V3 角色立绘层与柔光背晕（桌面态跨框前景叠压） ===== */
+.character-halo {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  border-radius: 50%;
+  filter: blur(44px);
+  transition: all 0.3s ease;
+}
+
+#stage[data-scene="talk"] .character-halo {
+  width: 680px;
+  height: 680px;
+  left: 59%;
+  bottom: 120px;
+  transform: translateX(-50%);
+  background: radial-gradient(circle, rgba(146, 178, 255, 0.34) 0%, rgba(120, 156, 255, 0.16) 55%, rgba(120, 156, 255, 0) 76%);
+}
+
+#stage[data-scene="draw"] .character-halo,
+#stage[data-scene="avatar_review"] .character-halo {
+  width: 420px;
+  height: 420px;
+  right: 40px;
+  bottom: 40px;
+  background: radial-gradient(circle, rgba(146, 178, 255, 0.34) 0%, rgba(120, 156, 255, 0.14) 65%, transparent 80%);
+}
+
+.character {
+  position: absolute;
+  bottom: 0;
+  z-index: 8; /* 高于画板外框 z-index:6，让右下角袖口自然轻压画板边框，形成专业 VTuber 叠压纵深 */
+  pointer-events: none;
+  object-fit: contain;
+  /* 夜景里把日光立绘略压暗，再补一圈灯串的暖边光 */
+  filter: brightness(0.95) drop-shadow(0 0 14px rgba(255, 196, 120, 0.3)) drop-shadow(0 12px 28px rgba(8, 16, 48, 0.42));
+  transition: height 0.28s ease;
+}
+
+.character[hidden] { display: none; }
+
+#stage[data-scene="talk"] .character {
+  left: 59%;
+  transform: translateX(-50%);
+  height: 915px;
+}
+
+#stage[data-scene="draw"] .character,
+#stage[data-scene="avatar_review"] .character {
+  right: 18px;
+  height: 540px;
+}
+
+/* ===== 语音连线伙伴声波卡 ===== */
+.call-card {
+  position: absolute;
+  top: 40px;
+  right: 46px;
+  z-index: 13;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 20px 12px 14px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1.5px solid rgba(92, 146, 238, 0.48);
+  box-shadow: 0 12px 28px rgba(38, 68, 128, 0.12);
+  backdrop-filter: blur(12px);
+}
+
+.call-avatar-ring {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #568cf0 0%, #86b6ff 100%);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  font-weight: 800;
+  box-shadow: 0 0 0 3px rgba(104, 156, 246, 0.22);
+}
+
+.call-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.call-name-row strong {
+  font-size: 21px;
+  font-weight: 800;
+  color: var(--blue-deep);
+}
+
+.call-live-dot {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e6f4f1;
+  color: #0d7a6c;
+  letter-spacing: 0.06em;
+}
+
+.call-meta > span {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: #4f6b99;
+  margin-top: 1px;
+}
+
+.call-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  margin-left: 4px;
+}
+
+.call-wave i {
+  display: block;
+  width: 4px;
+  border-radius: 999px;
+  background: var(--blue-primary);
+  height: 10px;
+  animation: wave-bounce 0.85s ease-in-out infinite alternate;
+}
+
+.call-wave i:nth-child(2) { height: 22px; animation-delay: 0.12s; }
+.call-wave i:nth-child(3) { height: 15px; animation-delay: 0.24s; }
+.call-wave i:nth-child(4) { height: 20px; animation-delay: 0.36s; }
+.call-wave i:nth-child(5) { height: 11px; animation-delay: 0.48s; }
+
+@keyframes wave-bounce {
+  from { transform: scaleY(0.45); }
+  to { transform: scaleY(1.08); }
+}
+
+/* ===== L4+L5: B 站 VTuber 紧凑互动侧栏（礼物提示置顶融入 + 头像/昵称签/细边消息气泡竖排） ===== */
+.interaction-dock {
+  position: absolute;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  pointer-events: none;
+}
+
+/* 空场无人发言且无礼物时，彻底收起、绝不出现任何占位框（验收 V01） */
+.interaction-dock:not(:has(.chat-msg)):not(:has(#gift:not([hidden]))) {
+  display: none;
+}
+
+#stage[data-scene="talk"] .interaction-dock {
+  left: 44px;
+  bottom: 136px;
+  width: 520px;
+  justify-content: flex-end;
+}
+
+#stage[data-scene="draw"] .interaction-dock,
+#stage[data-scene="avatar_review"] .interaction-dock {
+  left: 1388px;
+  top: 76px;
+  width: 496px;
+  justify-content: flex-start;
+}
+
+.gift-card {
+  position: relative;
+  z-index: 13;
+  max-width: 100%;
+  pointer-events: none;
+}
+
+.chat-feed {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  pointer-events: none;
+}
+
+.chat-feed:empty {
+  display: none;
+}
+
+.chat-msg {
+  width: fit-content;
+  max-width: 100%;
+  opacity: 1;
+  translate: 0 0;
+  transition: opacity 0.24s ease, translate 0.24s ease, scale 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chat-msg b {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--name, #4f78d8);
+}
+
+.chat-msg span {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #232d52;
+  overflow-wrap: anywhere;
+}
+
+/* 最新一条最醒目，旧消息向左侧轻轻收小 */
+.chat-msg { transform-origin: 0 50%; }
+.chat-msg:nth-last-child(2) { scale: 0.95; }
+.chat-msg:nth-last-child(3) { scale: 0.9; }
+
+@starting-style {
+  .chat-msg {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+.chat-msg.is-entering {
+  animation: msg-enter 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes msg-enter {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* 画面不显示小双的字幕。元素保留，因为 stage.js 每帧仍会写入 caption */
+.subtitle {
+  display: none;
+}
+
+.notice-veil {
+  position: absolute;
+  inset: 16px;
+  border-radius: 26px;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background: rgba(240, 246, 255, 0.86);
+  backdrop-filter: blur(12px);
+  font-size: 40px;
+  font-weight: 800;
+  color: var(--blue-deep);
+}
+
+/* ===== 独立回放播放器底栏（仅 stage/replay.html 使用，不进入播出画布） ===== */
+body.replay-shell {
+  display: flex;
+  flex-direction: column;
+  background: #121620;
+  color: #eef3fb;
+}
+
+.replay-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.replay-dock {
+  flex: 0 0 auto;
+  background: #181e2b;
+  border-top: 1px solid rgba(132, 174, 246, 0.18);
+  padding: 10px 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 50;
+}
+
+.replay-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.replay-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rp-btn {
+  padding: 6px 13px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 184, 246, 0.25);
+  background: rgba(255, 255, 255, 0.07);
+  color: #eef3fb;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rp-btn.primary {
+  background: #457be0;
+  border-color: #6ea2ff;
+  color: #ffffff;
+}
+
+.rp-time {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: #b7c6df;
+  margin-left: 4px;
+}
+
+.replay-status-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.rp-contract-tag {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.rp-contract-tag[data-kind="real"] {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+  border: 1px solid rgba(147, 197, 253, 0.38);
+}
+
+.rp-contract-tag[data-kind="receipt"] {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+  border: 1px solid rgba(252, 211, 77, 0.38);
+}
+
+.rp-scrubber {
+  width: 100%;
+  accent-color: #598ef0;
+  cursor: pointer;
+}
+
+.rp-chapters {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rp-chapters button {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 184, 246, 0.2);
+  background: rgba(255, 255, 255, 0.05);
+  color: #d4e0f5;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.rp-chapters button:hover,
+.rp-chapters button.active {
+  background: rgba(69, 123, 224, 0.36);
+  border-color: #76abff;
+  color: #ffffff;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-msg,
+  .character {
+    transition: none;
+  }
+  .chat-msg.is-entering,
+  .call-wave i {
+    animation: none;
+  }
+}

@@ -77,7 +77,7 @@ def check_speech(samples, reference):
     }
 
 
-def inspect_recording(path):
+def inspect_recording(path, *, silent=False):
     # Decode the actual recording, never a microphone or a network protocol.
     colors = decode(
         path,
@@ -100,6 +100,10 @@ def inspect_recording(path):
     changes = np.max(np.abs(np.diff(frames.astype(float), axis=0)), axis=1)
     motion = int(np.count_nonzero(changes > 5))
     voice = int(np.count_nonzero(np.abs(samples) > 0.008))
+    if silent:
+        if motion < 12 or voice:
+            raise RuntimeError("静音彩排检测到声音或缺少连续动作")
+        return {"motion": motion, "voice_samples": voice, "speech_checked": False}
     if motion < 12 or voice < 800:
         raise RuntimeError("录制文件中未检测到连续的 Blue 动作或测试语音")
     reference, _ = speech(Path("demo/voice-1.pcm").read_bytes())
@@ -114,9 +118,10 @@ def exercise(exe, folder):
     if os.environ.get("HER_AIR_ARMED") or os.environ.get("HER_BILI_ROOM_FILE"):
         raise ValueError("压测需要关闭公开场次授权")
     folder.mkdir(parents=True, exist_ok=False)
-    report = {"public_broadcast": False, "passed": False}
+    silent = not any(Path("demo/voice-1.pcm").read_bytes())
+    report = {"public_broadcast": False, "passed": False, "silent_fixture": silent}
     print(
-        "仅本地录制。校准音画后运行 40 秒 Blue 杂谈和画画测试，播放随包演示语音。",
+        "仅本地录制。校准音画后运行 40 秒 Blue 杂谈和画画测试，静音底包只验画面和时钟，OBS 校准会用测试音。",
         flush=True,
     )
     try:
@@ -162,7 +167,7 @@ def exercise(exe, folder):
                             stalled = True
                             report["stall_at"] = n
                             print(
-                                "模拟渲染停顿 1.85 秒，检查语音和恢复位置。", flush=True
+                                "模拟渲染停顿 1.85 秒，检查时钟和恢复位置。", flush=True
                             )
                             time.sleep(1.85)
                             n = clock.position(screen)
@@ -175,7 +180,7 @@ def exercise(exe, folder):
                         p.advance(n / FPS)
                         screen.sync()
                         delivery = script.step(p)
-                        if delivery and clock.pcm_v2:
+                        if delivery and clock.pcm_v2 and not silent:
                             delivery = demo_packets(delivery)
                             receipts.append(delivery[2])
                         screen.sync()
@@ -203,14 +208,16 @@ def exercise(exe, folder):
                 layouts=len(p.director.history),
             )
             print("本地录像", feed.recording, flush=True)
-            report.update(inspect_recording(feed.recording))
-            print(
-                f"语音对齐检查，{report['speech_windows']} 个片段相对偏移 {report['speech_shift_ms']} ms，最低相关度 {report['minimum_match']}。",
-                flush=True,
-            )
+            report.update(inspect_recording(feed.recording, silent=silent))
+            if silent:
+                print("静音彩排，未测语音同步和流式回执。", flush=True)
+            else:
+                print(
+                    f"语音对齐检查，{report['speech_windows']} 个片段相对偏移 {report['speech_shift_ms']} ms，最低相关度 {report['minimum_match']}。",
+                    flush=True,
+                )
             if (
-                report["speech_shift_ms"] > 25
-                or report["minimum_match"] < 0.65
+                (not silent and (report["speech_shift_ms"] > 25 or report["minimum_match"] < 0.65))
                 or (receipts and receipts[0]["outcome"] != "played")
                 or not stalled
                 or abs(feed.received - 40 * FPS) > 10

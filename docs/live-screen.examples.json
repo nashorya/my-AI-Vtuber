@@ -1,6 +1,7 @@
 {
   "feedUi": [
     {
+      "program": "talk",
       "scene": "talk",
       "chat": [
         [
@@ -19,6 +20,7 @@
       "poll": ""
     },
     {
+      "program": "talk",
       "scene": "talk",
       "chat": [
         [
@@ -34,6 +36,7 @@
       "poll": ""
     },
     {
+      "program": "draw",
       "scene": "draw",
       "chat": [
         [
@@ -80,6 +83,7 @@
       ]
     },
     {
+      "program": "draw",
       "scene": "draw",
       "chat": [
         [
@@ -126,6 +130,7 @@
       ]
     },
     {
+      "program": "draw",
       "scene": "talk",
       "chat": [],
       "gift": null,

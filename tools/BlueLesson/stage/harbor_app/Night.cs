@@ -20,7 +20,7 @@ internal static class Night
         {
             if (!owner)
             {
-                MessageBox.Show("夜航控制台已打开，请切回已有窗口。", "小双的夜航");
+                MessageBox.Show("小双直播间控制台已打开，请切回已有窗口。", "小双直播间");
                 return;
             }
             string folder = null;
@@ -57,6 +57,7 @@ internal static class Night
                 var launch = new ProcessStartInfo(python, (usePyw ? "-3.12 " : "") + "-I -X utf8 \"" + Path.Combine(folder, "desk.py") + "\"");
                 launch.WorkingDirectory = folder;
                 launch.UseShellExecute = false;
+                launch.EnvironmentVariables["XS_KIT_HOME"] = AppDomain.CurrentDomain.BaseDirectory;
                 launch.CreateNoWindow = true;
                 using (var child = Process.Start(launch))
                 {
@@ -66,7 +67,7 @@ internal static class Night
             }
             catch (Exception error)
             {
-                MessageBox.Show("启动失败，请确认本机已安装 Windows 64 位 Python 3.12（含 Tcl/Tk）并允许写入本地应用目录。\n" + error.GetType().Name, "小双的夜航");
+                MessageBox.Show("启动失败，请确认本机已安装 Windows 64 位 Python 3.12（含 Tcl/Tk）并允许写入本地应用目录。\n" + error.GetType().Name, "小双直播间");
             }
             finally
             {
