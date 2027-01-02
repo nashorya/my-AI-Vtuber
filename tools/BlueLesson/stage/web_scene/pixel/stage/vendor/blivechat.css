@@ -1,0 +1,83 @@
+/* Adapted from blivechat / blivechat-templates (https://github.com/xfgryujk/blivechat)
+ * MIT License — Copyright (c) 2019-2025 xfgryujk
+ * 沿用其元素结构，外观重做为无描边的柔光胶囊，昵称与内容同行。
+ * See stage/THIRD_PARTY_LICENSES.md for full license text.
+ */
+
+yt-live-chat-paid-message-renderer,
+yt-live-chat-text-message-renderer,
+yt-live-chat-author-chip {
+  box-sizing: border-box;
+}
+
+yt-live-chat-paid-message-renderer[hidden],
+yt-live-chat-text-message-renderer[hidden] {
+  display: none !important;
+}
+
+/* 弹幕：无描边柔光胶囊。昵称与内容同一行，只用颜色区分；底色从昵称色极淡地晕开 */
+yt-live-chat-text-message-renderer {
+  display: block;
+  padding: 11px 26px 12px 24px;
+  border-radius: 27px;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--name, #4f78d8) 20%, transparent), transparent 62%),
+    rgba(255, 253, 250, 0.93);
+  box-shadow: 0 8px 26px rgba(12, 14, 48, 0.26);
+}
+
+yt-live-chat-text-message-renderer .blc-text-content { line-height: 1.38; }
+yt-live-chat-author-chip,
+yt-live-chat-text-message-renderer .blc-bubble { display: inline; }
+yt-live-chat-author-chip { margin-right: 12px; }
+
+/* 礼物：同一形状，换成晚霞色，图标略微探出左缘 */
+yt-live-chat-paid-message-renderer {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+}
+
+yt-live-chat-paid-message-renderer .blc-card {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 11px 28px 12px 68px;
+  border-radius: 27px;
+  background: linear-gradient(95deg, #ffd08a, #ffa59a 58%, #f3a0cf);
+  box-shadow: 0 8px 30px rgba(255, 150, 130, 0.38);
+  color: #5a2338;
+}
+
+yt-live-chat-paid-message-renderer .blc-author-name {
+  display: block;
+  max-width: 190px;
+  overflow: hidden;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.38;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+yt-live-chat-paid-message-renderer .blc-gift-icon {
+  position: absolute;
+  left: -4px;
+  top: 50%;
+  width: 62px;
+  height: 62px;
+  transform: translateY(-50%) rotate(-8deg);
+  filter: drop-shadow(0 4px 8px rgba(120, 50, 60, 0.28));
+}
+yt-live-chat-paid-message-renderer .blc-gift-icon svg { width: 100%; height: 100%; display: block; }
+
+yt-live-chat-paid-message-renderer .blc-content { min-width: 0; }
+
+yt-live-chat-paid-message-renderer .blc-message {
+  display: block;
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}

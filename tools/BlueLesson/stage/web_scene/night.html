@@ -1,0 +1,761 @@
+<html>
+<head>
+<meta charset="UTF-8">
+<title>小双的夜航</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #080d1a;
+    color: #eef3fb;
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  #stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #091021;
+  }
+
+  /* Full-bleed night seaside illustration background */
+  #bg-art {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+    display: block;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  /* Subtle vignette / stage breathing mask to highlight central host */
+  #stage-atmosphere {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 52% 68% at 50% 46%, rgba(168, 212, 238, 0.055) 0%, rgba(18, 26, 52, 0.0) 58%, rgba(6, 10, 22, 0.42) 100%),
+      linear-gradient(180deg, rgba(6, 10, 24, 0.34) 0%, rgba(6, 10, 24, 0) 20%, rgba(6, 10, 24, 0) 76%, rgba(6, 10, 24, 0.52) 100%);
+  }
+
+  /* Slight extra calm dim behind paper in draw mode */
+  #stage[data-scene="draw"] #stage-atmosphere {
+    background:
+      radial-gradient(ellipse 46% 62% at 88% 82%, rgba(168, 212, 238, 0.07) 0%, rgba(10, 16, 32, 0.16) 55%, rgba(5, 8, 18, 0.52) 100%),
+      linear-gradient(180deg, rgba(6, 10, 24, 0.38) 0%, rgba(6, 10, 24, 0.12) 22%, rgba(6, 10, 24, 0.12) 78%, rgba(5, 8, 18, 0.58) 100%);
+  }
+
+  /* Live2D transparent canvas */
+  #blue {
+    position: absolute;
+    left: 384px;
+    top: 0;
+    width: 1152px;
+    height: 1080px;
+    z-index: 6;
+    pointer-events: none;
+    background: transparent;
+  }
+
+  #stage[data-scene="draw"] #blue {
+    left: 1536px;
+    top: 720px;
+    width: 384px;
+    height: 360px;
+    z-index: 8;
+  }
+
+  /* Top-left brand mark: crescent + star orbit + title */
+  #brand {
+    position: absolute;
+    left: 64px;
+    top: 48px;
+    z-index: 12;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    pointer-events: none;
+    transition: opacity 0.4s ease, transform 0.4s ease;
+  }
+
+  #brand svg {
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    filter: drop-shadow(0 2px 10px rgba(173, 218, 240, 0.28));
+  }
+
+  #brand .title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  #brand h1 {
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", "Songti SC", "Noto Serif CJK SC", "STSong", serif;
+    font-size: 32px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    color: #f4f7fc;
+    line-height: 1.1;
+    text-shadow: 0 2px 14px rgba(6, 10, 24, 0.8), 0 0 22px rgba(145, 200, 232, 0.22);
+  }
+
+  #brand .sub {
+    font-size: 11px;
+    letter-spacing: 0.34em;
+    text-transform: uppercase;
+    color: rgba(182, 210, 234, 0.78);
+    text-shadow: 0 1px 8px rgba(5, 9, 20, 0.9);
+    padding-left: 2px;
+  }
+
+  /* In draw mode, make brand subtler so paper title leads */
+  #stage[data-scene="draw"] #brand {
+    left: 68px;
+    top: 42px;
+    opacity: 0.62;
+    transform: scale(0.84);
+    transform-origin: left top;
+  }
+
+  /* Top-right status: minimal LIVE dot + clock */
+  #status {
+    position: absolute;
+    right: 68px;
+    top: 56px;
+    z-index: 12;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    pointer-events: none;
+    text-shadow: 0 2px 12px rgba(5, 9, 22, 0.85);
+  }
+
+  .live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.24em;
+    color: rgba(244, 247, 252, 0.92);
+  }
+
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #e9a37b;
+    box-shadow: 0 0 10px rgba(233, 163, 123, 0.85), 0 0 20px rgba(233, 163, 123, 0.35);
+    animation: pulse-dot 2.8s ease-in-out infinite;
+  }
+
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 0.95; transform: scale(1); }
+    50% { opacity: 0.48; transform: scale(0.82); }
+  }
+
+  .status-sep {
+    width: 1px;
+    height: 14px;
+    background: rgba(202, 220, 240, 0.28);
+  }
+
+  #clock {
+    font-size: 18px;
+    font-weight: 400;
+    letter-spacing: 0.14em;
+    font-variant-numeric: tabular-nums;
+    color: rgba(238, 244, 252, 0.94);
+  }
+
+  /* Chat area: borderless, airy, poster-like typography */
+  #chat {
+    position: absolute;
+    left: 68px;
+    top: 230px;
+    width: 325px;
+    max-height: 466px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 20px;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  #stage[data-scene="draw"] #chat {
+    left: 1550px;
+    top: 195px;
+    width: 320px;
+    max-height: 440px;
+    gap: 18px;
+  }
+
+  #chat .msg {
+    position: relative;
+    padding-left: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-left: 1.5px solid rgba(164, 210, 236, 0.34);
+  }
+
+  #chat .msg b {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: #9ecce8;
+    text-shadow: 0 1px 10px rgba(4, 8, 20, 0.95);
+  }
+
+  #chat .msg:nth-child(2) b {
+    color: #c7b8e8;
+  }
+
+  #chat .msg:nth-child(3) b {
+    color: #e8cfa0;
+  }
+
+  #chat .msg span {
+    font-size: 17px;
+    font-weight: 400;
+    line-height: 1.52;
+    letter-spacing: 0.03em;
+    color: rgba(242, 246, 252, 0.95);
+    word-break: break-word;
+    text-shadow:
+      0 1px 3px rgba(4, 8, 20, 0.96),
+      0 3px 14px rgba(4, 8, 20, 0.82);
+  }
+
+  /* Gift toast: top-right floating minimal star toast */
+  #gift {
+    position: absolute;
+    right: 68px;
+    top: 108px;
+    z-index: 14;
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 18px 9px 13px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(16, 25, 48, 0.62), rgba(22, 30, 56, 0.38));
+    border: 1px solid rgba(232, 208, 160, 0.28);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 8px 26px rgba(3, 6, 16, 0.42);
+    pointer-events: none;
+  }
+
+  #gift[hidden] {
+    display: none !important;
+  }
+
+  #gift svg {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    filter: drop-shadow(0 0 8px rgba(240, 212, 146, 0.55));
+  }
+
+  #gift .gift-text {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 14px;
+    letter-spacing: 0.04em;
+    text-shadow: 0 1px 8px rgba(4, 8, 20, 0.88);
+  }
+
+  #gift b {
+    font-weight: 600;
+    color: #f0d7a4;
+  }
+
+  #gift span {
+    color: rgba(240, 245, 252, 0.92);
+  }
+
+  /* Drawing paper: visible ONLY in draw mode */
+  #paper {
+    position: absolute;
+    left: 84px;
+    top: 118px;
+    width: 1368px;
+    height: 828px;
+    z-index: 9;
+    display: none;
+    flex-direction: column;
+    padding: 40px 56px 42px;
+    background:
+      radial-gradient(ellipse 90% 70% at 15% 10%, rgba(255, 254, 249, 0.98) 0%, rgba(248, 245, 238, 0.98) 65%, rgba(239, 235, 226, 0.98) 100%);
+    border-radius: 6px;
+    box-shadow:
+      0 26px 68px rgba(3, 7, 18, 0.58),
+      0 4px 16px rgba(3, 7, 18, 0.34),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.72),
+      inset 0 -18px 40px rgba(176, 168, 152, 0.14);
+    pointer-events: none;
+  }
+
+  #stage[data-scene="draw"] #paper {
+    display: flex;
+  }
+
+  .paper-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding-bottom: 18px;
+    border-bottom: 1px solid rgba(58, 74, 108, 0.18);
+    margin-bottom: 20px;
+  }
+
+  .paper-title-group {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .paper-title-group svg {
+    width: 24px;
+    height: 24px;
+    opacity: 0.78;
+  }
+
+  .paper-title {
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", "Songti SC", "Noto Serif CJK SC", serif;
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    color: #222e46;
+  }
+
+  .paper-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 24px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #round {
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: 0.18em;
+    color: #556582;
+  }
+
+  #timer {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    color: #2c3e60;
+    padding-left: 20px;
+    border-left: 1px solid rgba(58, 74, 108, 0.2);
+  }
+
+  .paper-canvas-wrap {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+  }
+
+  #ink {
+    width: 100%;
+    height: 100%;
+    max-width: 1200px;
+    max-height: 672px;
+    display: block;
+    overflow: visible;
+  }
+
+  /* Subtle paper corner registration marks */
+  .corner-mark {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border-color: rgba(58, 74, 108, 0.2);
+    border-style: solid;
+    pointer-events: none;
+  }
+  .corner-mark.tl { left: 22px; top: 22px; border-width: 1px 0 0 1px; }
+  .corner-mark.tr { right: 22px; top: 22px; border-width: 1px 1px 0 0; }
+  .corner-mark.bl { left: 22px; bottom: 22px; border-width: 0 0 1px 1px; }
+  .corner-mark.br { right: 22px; bottom: 22px; border-width: 0 1px 1px 0; }
+
+  /* Subtitle: crisp, airy, centered under host (talk) or under paper (draw) */
+  #subtitle {
+    position: absolute;
+    left: 50%;
+    bottom: 62px;
+    transform: translateX(-50%);
+    width: 1040px;
+    max-height: 108px;
+    z-index: 15;
+    text-align: center;
+    font-size: 30px;
+    font-weight: 500;
+    line-height: 1.48;
+    letter-spacing: 0.06em;
+    color: #f8faff;
+    text-shadow:
+      0 2px 4px rgba(4, 8, 22, 0.95),
+      0 6px 22px rgba(4, 8, 22, 0.88),
+      0 0 18px rgba(155, 206, 238, 0.22);
+    pointer-events: none;
+  }
+
+  #stage[data-scene="draw"] #subtitle {
+    left: 84px;
+    bottom: 46px;
+    transform: none;
+    width: 1368px;
+    font-size: 27px;
+    line-height: 1.42;
+  }
+</style>
+</head>
+<body>
+<main id="stage" data-scene="talk" data-background="painted">
+  <img id="bg-paint" src="harbor-night.png" alt="" draggable="false">
+  <!-- Full-screen original SVG seaside night sky illustration -->
+  <svg id="bg-art" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky-grad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#070d1f"/>
+        <stop offset="32%" stop-color="#101b38"/>
+        <stop offset="60%" stop-color="#1e284d"/>
+        <stop offset="78%" stop-color="#2b2f57"/>
+        <stop offset="100%" stop-color="#14233d"/>
+      </linearGradient>
+
+      <radialGradient id="moon-halo" cx="0.72" cy="0.21" r="0.34">
+        <stop offset="0%" stop-color="#d8eefc" stop-opacity="0.28"/>
+        <stop offset="32%" stop-color="#98c4e8" stop-opacity="0.11"/>
+        <stop offset="70%" stop-color="#5d6ca8" stop-opacity="0.03"/>
+        <stop offset="100%" stop-color="#0c152e" stop-opacity="0"/>
+      </radialGradient>
+
+      <radialGradient id="center-glow" cx="0.5" cy="0.52" r="0.38">
+        <stop offset="0%" stop-color="#6da7c9" stop-opacity="0.13"/>
+        <stop offset="55%" stop-color="#4e5f99" stop-opacity="0.05"/>
+        <stop offset="100%" stop-color="#101830" stop-opacity="0"/>
+      </radialGradient>
+
+      <linearGradient id="horizon-mist" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#7c8fbe" stop-opacity="0"/>
+        <stop offset="58%" stop-color="#6d86b8" stop-opacity="0.16"/>
+        <stop offset="100%" stop-color="#95bfd8" stop-opacity="0.22"/>
+      </linearGradient>
+
+      <linearGradient id="sea-grad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#1a2c4a"/>
+        <stop offset="35%" stop-color="#101f38"/>
+        <stop offset="100%" stop-color="#070e1d"/>
+      </linearGradient>
+
+      <linearGradient id="moon-path" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#d9eef9" stop-opacity="0.32"/>
+        <stop offset="55%" stop-color="#8cb7d8" stop-opacity="0.1"/>
+        <stop offset="100%" stop-color="#4a749c" stop-opacity="0"/>
+      </linearGradient>
+
+      <linearGradient id="meteor-grad" x1="0" y1="0" x2="1" y2="0.42">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+        <stop offset="70%" stop-color="#cce6f8" stop-opacity="0.45"/>
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="0.95"/>
+      </linearGradient>
+
+      <linearGradient id="cloud-grad" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#5d6e9e" stop-opacity="0"/>
+        <stop offset="50%" stop-color="#8aa0cc" stop-opacity="0.12"/>
+        <stop offset="100%" stop-color="#5d6e9e" stop-opacity="0"/>
+      </linearGradient>
+
+      <linearGradient id="city-far" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#1a2442"/>
+        <stop offset="100%" stop-color="#111a33"/>
+      </linearGradient>
+
+      <linearGradient id="city-mid" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#10182e"/>
+        <stop offset="100%" stop-color="#090f20"/>
+      </linearGradient>
+
+      <filter id="soft-blur" x="-15%" y="-15%" width="130%" height="130%">
+        <feGaussianBlur stdDeviation="5"/>
+      </filter>
+
+      <filter id="star-glow" x="-80%" y="-80%" width="260%" height="260%">
+        <feGaussianBlur stdDeviation="2.2" result="b"/>
+        <feMerge>
+          <feMergeNode in="b"/>
+          <feMergeNode in="SourceGraphic"/>
+        </feMerge>
+      </filter>
+
+      <mask id="crescent-mask">
+        <rect x="0" y="0" width="1920" height="1080" fill="black"/>
+        <circle cx="1384" cy="222" r="46" fill="white"/>
+        <circle cx="1404" cy="208" r="41" fill="black"/>
+      </mask>
+    </defs>
+
+    <!-- Sky base & atmosphere -->
+    <rect width="1920" height="1080" fill="url(#sky-grad)"/>
+    <rect width="1920" height="1080" fill="url(#moon-halo)"/>
+    <rect width="1920" height="1080" fill="url(#center-glow)"/>
+
+    <!-- Constellation fine lines (quiet, asymmetric) -->
+    <g stroke="#b8d5ef" stroke-opacity="0.18" stroke-width="1" fill="none">
+      <polyline points="210,162 292,198 358,154 426,210 388,284 292,198"/>
+      <polyline points="1548,140 1624,186 1696,158 1742,226 1662,258"/>
+      <line x1="1088" y1="126" x2="1156" y2="178"/>
+      <line x1="1156" y1="178" x2="1222" y2="152"/>
+    </g>
+
+    <!-- Stars (varied sizes & opacity, organic distribution) -->
+    <g fill="#e8f3ff">
+      <circle cx="118" cy="96" r="1.1" opacity="0.62"/>
+      <circle cx="210" cy="162" r="1.8" opacity="0.88" filter="url(#star-glow)"/>
+      <circle cx="292" cy="198" r="1.4" opacity="0.72"/>
+      <circle cx="358" cy="154" r="1.6" opacity="0.82"/>
+      <circle cx="426" cy="210" r="1.1" opacity="0.58"/>
+      <circle cx="388" cy="284" r="1.3" opacity="0.68"/>
+      <circle cx="496" cy="112" r="1" opacity="0.45"/>
+      <circle cx="582" cy="242" r="1.2" opacity="0.54"/>
+      <circle cx="668" cy="138" r="1.5" opacity="0.72"/>
+      <circle cx="744" cy="88" r="1" opacity="0.42"/>
+      <circle cx="842" cy="194" r="1.1" opacity="0.48"/>
+      <circle cx="964" cy="118" r="1.3" opacity="0.56"/>
+      <circle cx="1088" cy="126" r="1.5" opacity="0.76"/>
+      <circle cx="1156" cy="178" r="1.8" opacity="0.88" filter="url(#star-glow)"/>
+      <circle cx="1222" cy="152" r="1.2" opacity="0.66"/>
+      <circle cx="1294" cy="92" r="1" opacity="0.46"/>
+      <circle cx="1492" cy="264" r="1.1" opacity="0.52"/>
+      <circle cx="1548" cy="140" r="1.6" opacity="0.84"/>
+      <circle cx="1624" cy="186" r="1.3" opacity="0.72"/>
+      <circle cx="1696" cy="158" r="1.7" opacity="0.86" filter="url(#star-glow)"/>
+      <circle cx="1742" cy="226" r="1.1" opacity="0.58"/>
+      <circle cx="1662" cy="258" r="1.3" opacity="0.64"/>
+      <circle cx="1814" cy="116" r="1.4" opacity="0.7"/>
+      <circle cx="1852" cy="288" r="1" opacity="0.46"/>
+      <circle cx="146" cy="318" r="0.9" opacity="0.44"/>
+      <circle cx="518" cy="348" r="0.9" opacity="0.38"/>
+      <circle cx="1580" cy="344" r="1" opacity="0.45"/>
+      <circle cx="1778" cy="378" r="0.9" opacity="0.4"/>
+      <circle cx="242" cy="406" r="0.8" opacity="0.32"/>
+      <circle cx="1116" cy="306" r="0.9" opacity="0.36"/>
+    </g>
+
+    <!-- Shooting stars -->
+    <g>
+      <line x1="472" y1="146" x2="624" y2="210" stroke="url(#meteor-grad)" stroke-width="1.6" stroke-linecap="round"/>
+      <circle cx="624" cy="210" r="1.8" fill="#ffffff" opacity="0.92" filter="url(#star-glow)"/>
+      <line x1="1630" y1="92" x2="1736" y2="136" stroke="url(#meteor-grad)" stroke-width="1.1" stroke-linecap="round" opacity="0.62"/>
+    </g>
+
+    <!-- Crescent moon -->
+    <g>
+      <circle cx="1384" cy="222" r="54" fill="#d9eefc" opacity="0.09" filter="url(#soft-blur)"/>
+      <rect x="1320" y="160" width="130" height="130" fill="#eef6fc" mask="url(#crescent-mask)"/>
+    </g>
+
+    <!-- Wispy translucent clouds -->
+    <g filter="url(#soft-blur)">
+      <path d="M90 368 Q280 342 480 362 T860 356 Q720 384 480 382 T90 368 Z" fill="url(#cloud-grad)"/>
+      <path d="M1120 302 Q1320 278 1540 296 T1890 290 Q1710 318 1480 314 T1120 302 Z" fill="url(#cloud-grad)"/>
+      <path d="M260 520 Q560 492 890 518 T1520 508 Q1210 546 860 542 T260 520 Z" fill="url(#cloud-grad)" opacity="0.72"/>
+    </g>
+
+    <!-- Soft horizon mist -->
+    <rect x="0" y="540" width="1920" height="226" fill="url(#horizon-mist)"/>
+
+    <!-- Far mountain headland / islands -->
+    <path d="M0 742 Q180 650 390 698 Q560 732 760 748 L1180 748 Q1380 718 1560 668 Q1740 622 1920 676 L1920 768 L0 768 Z" fill="#172340" opacity="0.88"/>
+
+    <!-- Far city skyline silhouette -->
+    <path d="M0 766 L0 650 L36 650 L36 604 L74 604 L74 676 L112 676 L112 628 L156 628 L156 664 L188 664 L188 576 L214 576 L214 548 L226 548 L226 576 L246 576 L246 688 L292 688 L292 642 L344 642 L344 696 L388 696 L388 664 L424 664 L424 720 L488 720 L488 706 L532 706 L532 738 L612 738 L612 722 L660 722 L660 752 L1254 752 L1254 726 L1302 726 L1302 684 L1344 684 L1344 714 L1392 714 L1392 652 L1436 652 L1436 690 L1476 690 L1476 616 L1518 616 L1518 662 L1560 662 L1560 584 L1612 584 L1612 644 L1650 644 L1650 606 L1708 606 L1708 656 L1748 656 L1748 564 L1788 564 L1788 622 L1834 622 L1834 672 L1882 672 L1882 640 L1920 640 L1920 766 Z" fill="url(#city-far)"/>
+
+    <!-- Mid city silhouette (irregular, calm framing on both sides) -->
+    <path d="M0 768 L0 704 L52 704 L52 672 L118 672 L118 718 L174 718 L174 684 L232 684 L232 730 L310 730 L310 708 L368 708 L368 748 L468 748 L468 762 L1432 762 L1432 742 L1494 742 L1494 698 L1554 698 L1554 734 L1624 734 L1624 678 L1688 678 L1688 714 L1764 714 L1764 664 L1824 664 L1824 702 L1886 702 L1886 686 L1920 686 L1920 768 Z" fill="url(#city-mid)"/>
+
+    <!-- Scattered warm gold & moon-cyan city lights (organic, sparse) -->
+    <g>
+      <rect x="48" y="618" width="4" height="2" fill="#f0d399" opacity="0.68"/>
+      <rect x="60" y="636" width="3" height="2" fill="#b7dcf2" opacity="0.45"/>
+      <rect x="128" y="646" width="4" height="2" fill="#f0d399" opacity="0.54"/>
+      <rect x="198" y="592" width="3" height="2" fill="#f2cf88" opacity="0.78"/>
+      <rect x="208" y="608" width="4" height="2" fill="#f0d399" opacity="0.52"/>
+      <rect x="224" y="640" width="3" height="2" fill="#9ccbe8" opacity="0.48"/>
+      <rect x="304" y="660" width="4" height="2" fill="#f0d399" opacity="0.62"/>
+      <rect x="326" y="672" width="3" height="2" fill="#b7dcf2" opacity="0.42"/>
+      <rect x="190" y="704" width="5" height="2" fill="#f2cf88" opacity="0.72"/>
+      <rect x="132" y="728" width="4" height="2" fill="#f0d399" opacity="0.48"/>
+      <rect x="76" y="694" width="3" height="2" fill="#b7dcf2" opacity="0.5"/>
+      <rect x="402" y="688" width="3" height="2" fill="#f0d399" opacity="0.44"/>
+      <rect x="1318" y="702" width="4" height="2" fill="#f0d399" opacity="0.52"/>
+      <rect x="1408" y="668" width="4" height="2" fill="#b7dcf2" opacity="0.48"/>
+      <rect x="1490" y="636" width="3" height="2" fill="#f2cf88" opacity="0.72"/>
+      <rect x="1504" y="654" width="4" height="2" fill="#f0d399" opacity="0.5"/>
+      <rect x="1576" y="604" width="4" height="2" fill="#f0d399" opacity="0.75"/>
+      <rect x="1592" y="622" width="3" height="2" fill="#b7dcf2" opacity="0.55"/>
+      <rect x="1668" y="624" width="4" height="2" fill="#f2cf88" opacity="0.68"/>
+      <rect x="1760" y="588" width="4" height="2" fill="#f0d399" opacity="0.78"/>
+      <rect x="1772" y="610" width="3" height="2" fill="#f0d399" opacity="0.54"/>
+      <rect x="1802" y="682" width="4" height="2" fill="#b7dcf2" opacity="0.58"/>
+      <rect x="1852" y="692" width="3" height="2" fill="#f2cf88" opacity="0.64"/>
+      <rect x="1518" y="718" width="5" height="2" fill="#f0d399" opacity="0.6"/>
+      <rect x="1644" y="696" width="4" height="2" fill="#b7dcf2" opacity="0.5"/>
+    </g>
+
+    <!-- Distant beacon lights on skyscraper tips -->
+    <circle cx="220" cy="546" r="2.2" fill="#ea9b85" opacity="0.88" filter="url(#star-glow)"/>
+    <circle cx="1768" cy="560" r="2" fill="#ea9b85" opacity="0.78" filter="url(#star-glow)"/>
+
+    <!-- Harbor water -->
+    <rect x="0" y="766" width="1920" height="314" fill="url(#sea-grad)"/>
+    <line x1="0" y1="766" x2="1920" y2="766" stroke="#7fb2d6" stroke-opacity="0.26" stroke-width="1"/>
+
+    <!-- Moon reflection path on water -->
+    <g>
+      <polygon points="1334,766 1434,766 1510,1080 1268,1080" fill="url(#moon-path)"/>
+      <g fill="#d9eefc" opacity="0.22">
+        <rect x="1352" y="782" width="64" height="1.5" rx="1"/>
+        <rect x="1338" y="806" width="92" height="1.5" rx="1" opacity="0.7"/>
+        <rect x="1364" y="838" width="54" height="1.5" rx="1" opacity="0.8"/>
+        <rect x="1328" y="876" width="110" height="2" rx="1" opacity="0.5"/>
+        <rect x="1356" y="924" width="72" height="1.8" rx="1" opacity="0.42"/>
+      </g>
+    </g>
+
+    <!-- Vertical soft reflections of warm city lights -->
+    <g opacity="0.3">
+      <line x1="192" y1="774" x2="192" y2="836" stroke="#f0d399" stroke-width="2" stroke-linecap="round"/>
+      <line x1="220" y1="774" x2="220" y2="812" stroke="#ea9b85" stroke-width="1.5" stroke-linecap="round"/>
+      <line x1="306" y1="774" x2="306" y2="824" stroke="#f0d399" stroke-width="1.5" stroke-linecap="round"/>
+      <line x1="1518" y1="774" x2="1518" y2="828" stroke="#f0d399" stroke-width="2" stroke-linecap="round"/>
+      <line x1="1578" y1="774" x2="1578" y2="844" stroke="#f0d399" stroke-width="1.8" stroke-linecap="round"/>
+      <line x1="1668" y1="774" x2="1668" y2="822" stroke="#b7dcf2" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="1768" y1="774" x2="1768" y2="838" stroke="#f0d399" stroke-width="1.8" stroke-linecap="round"/>
+    </g>
+
+    <!-- Quiet seaside railway viaduct along lower horizon -->
+    <g opacity="0.72">
+      <path d="M0 912 Q960 896 1920 912 L1920 924 Q960 908 0 924 Z" fill="#091022"/>
+      <path d="M0 922 L1920 922" stroke="#466894" stroke-opacity="0.22" stroke-width="1"/>
+      <g fill="#080e1e">
+        <rect x="116" y="918" width="10" height="162"/>
+        <rect x="364" y="914" width="10" height="166"/>
+        <rect x="612" y="911" width="10" height="169"/>
+        <rect x="1302" y="911" width="10" height="169"/>
+        <rect x="1552" y="914" width="10" height="166"/>
+        <rect x="1798" y="918" width="10" height="162"/>
+      </g>
+      <!-- Tiny distant train car glow -->
+      <g opacity="0.82">
+        <rect x="242" y="902" width="118" height="10" rx="2" fill="#131f3b"/>
+        <rect x="252" y="905" width="14" height="4" rx="1" fill="#f3d8a1"/>
+        <rect x="272" y="905" width="14" height="4" rx="1" fill="#f3d8a1"/>
+        <rect x="292" y="905" width="14" height="4" rx="1" fill="#f3d8a1"/>
+        <rect x="312" y="905" width="14" height="4" rx="1" fill="#f3d8a1"/>
+        <rect x="332" y="905" width="14" height="4" rx="1" fill="#f3d8a1"/>
+      </g>
+    </g>
+  </svg>
+
+  <div id="stage-atmosphere"></div>
+
+  <!-- Top-left Brand / Show Title -->
+  <header id="brand">
+    <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <ellipse cx="32" cy="34" rx="25" ry="11" transform="rotate(-24 32 34)" stroke="#a7d2ec" stroke-opacity="0.58" stroke-width="1.2"/>
+      <path d="M37 13C26.5 13 18 21.5 18 32C18 42.5 26.5 51 37 51C40.6 51 43.9 50 46.8 48.2C40.2 47.4 35 41.8 35 34.8C35 27.2 41.2 21 48.8 21C49.2 21 49.6 21 50 21.1C46.6 16.2 42.1 13 37 13Z" fill="#f0f6fc"/>
+      <path d="M47 16L48.4 19.6L52 21L48.4 22.4L47 26L45.6 22.4L42 21L45.6 19.6L47 16Z" fill="#f0d59c"/>
+      <circle cx="15" cy="40" r="1.4" fill="#a7d2ec"/>
+    </svg>
+    <div class="title-wrap">
+      <h1>小双的夜航</h1>
+      <div class="sub">MIDNIGHT RADIO</div>
+    </div>
+  </header>
+
+  <!-- Top-right Minimal Live Status & Clock -->
+  <div id="status">
+    <span class="live-badge"><i class="live-dot"></i>LIVE</span>
+    <span class="status-sep"></span>
+    <time id="clock">23:08</time>
+  </div>
+
+  <!-- Gift Toast (collapsible via hidden attribute) -->
+  <aside id="gift">
+    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M12 2.5L14.5 9.2L21.5 12L14.5 14.8L12 21.5L9.5 14.8L2.5 12L9.5 9.2L12 2.5Z" fill="#f3d89f"/>
+      <circle cx="12" cy="12" r="2.2" fill="#fffaf0"/>
+    </svg>
+    <div class="gift-text">
+      <b>林屿</b>
+      <span>点亮了一颗夜航星</span>
+    </div>
+  </aside>
+
+  <!-- Drawing Paper (visible only when data-scene="draw") -->
+  <section id="paper">
+    <span class="corner-mark tl"></span>
+    <span class="corner-mark tr"></span>
+    <span class="corner-mark bl"></span>
+    <span class="corner-mark br"></span>
+    <div class="paper-head">
+      <div class="paper-title-group">
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M4 20L8.5 19L19 8.5L15.5 5L5 15.5L4 20Z" stroke="#2c3e60" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M13.5 7L17 10.5" stroke="#2c3e60" stroke-width="1.5"/>
+        </svg>
+        <div class="paper-title">你画我猜</div>
+      </div>
+      <div class="paper-meta">
+        <span id="round">02 / 05</span>
+        <span id="timer">00:38</span>
+      </div>
+    </div>
+    <div class="paper-canvas-wrap">
+      <svg id="ink" viewBox="0 0 1000 600"></svg>
+    </div>
+  </section>
+
+  <!-- Live2D Host Canvas -->
+  <canvas id="blue" width="1152" height="1080"></canvas>
+
+  <!-- Chat Messages (borderless floating typography) -->
+  <div id="chat">
+    <div class="msg"><b>白露</b><span>海边的小火车开过去了，好安静</span></div>
+    <div class="msg"><b>青禾</b><span>刚下晚班赶上开播，晚上好小双</span></div>
+    <div class="msg"><b>南风知意</b><span>这首配乐和今晚的月亮很搭</span></div>
+  </div>
+
+  <!-- Subtitle -->
+  <div id="subtitle">晚风刚好，今晚也把没说完的话留在电波里吧。</div>
+</main>
+</body>
+</html>

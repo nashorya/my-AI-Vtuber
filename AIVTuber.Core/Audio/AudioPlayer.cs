@@ -31,6 +31,8 @@ public sealed class AudioPlayer : IDisposable
     /// <summary>Rate this player decodes raw PCM at. Providers must deliver audio at it.</summary>
     public int SampleRate => _sampleRate;
 
+    public bool ReportDeviceErrors { get; init; }
+
 /// <summary>
     /// Fired every ~30ms during playback with the RMS value (0.0 - 1.0 range typically).
     /// Used for lip sync (VTS mouth parameter).
@@ -229,7 +231,13 @@ public sealed class AudioPlayer : IDisposable
             _waveOut.Init(reader);
 
             var tcs = new TaskCompletionSource<bool>();
-            _waveOut.PlaybackStopped += (_, _) => tcs.TrySetResult(true);
+            _waveOut.PlaybackStopped += (_, e) =>
+            {
+                if (ReportDeviceErrors && e.Exception is not null)
+                    tcs.TrySetException(e.Exception);
+                else
+                    tcs.TrySetResult(true);
+            };
             _waveOut.Play();
 
             using var rmsTimer = new PeriodicTimer(TimeSpan.FromMilliseconds(30));

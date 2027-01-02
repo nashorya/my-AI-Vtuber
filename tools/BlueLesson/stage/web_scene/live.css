@@ -1,0 +1,12 @@
+/* The feed owns visibility. Empty controls never cover the avatar. */
+#subtitle:empty,#vote:empty,#notice:empty,#chat:empty,#gift[hidden],#sheet[hidden]{display:none!important}
+#notice:not(:empty){position:absolute;inset:0;display:grid;place-content:center;z-index:30;background:#071529ed;color:#f3ede0;font-size:42px;max-width:none}
+#sheet{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.paper-canvas-wrap{position:relative}
+#vote{white-space:pre-line}
+#subtitle{width:max-content;max-width:1250px;white-space:normal;overflow-wrap:anywhere}
+#stage[data-scene=draw] #subtitle{font-size:34px;max-width:1300px;bottom:23px}
+#stage[data-scene=draw] #blue{width:560px;height:525px;right:-18px}
+#stage[data-scene=draw] #gift{top:470px;left:auto;right:48px;bottom:auto;max-width:415px}
+
+#gift span,#gift b{overflow-wrap:anywhere;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

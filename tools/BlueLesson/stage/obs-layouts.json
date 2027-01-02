@@ -1,0 +1,9 @@
+{
+    "talk":     {"scene":"XS-杂谈", "source":null},
+    "draw":     {"scene":"XS-画画", "source":null},
+    "trip":     {"scene":"XS-游戏", "source":null},
+    "reverse":  {"scene":"XS-猜画", "source":null},
+    "portrait": {"scene":"XS-锐评", "source":null},
+    "rest":     {"scene":"XS-休息", "source":null},
+    "outro":    {"scene":"XS-告别", "source":null}
+}

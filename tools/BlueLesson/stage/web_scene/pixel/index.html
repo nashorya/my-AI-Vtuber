@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN" data-live data-skin="pixel">
+<head>
+  <meta charset="utf-8">
+  <base href="app/stage/">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>小双 · 直播画面</title>
+  <link rel="stylesheet" href="vendor/blivechat.css">
+  <link rel="stylesheet" href="stage.css">
+  <link rel="stylesheet" href="pixel/pixel.css">
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <!-- 纯净 16:9 VTuber 配信画面层（无后台按钮、无常驻调试信息，直接供 OBS 浏览器源加载） -->
+  <main id="stage" data-scene="talk">
+    <!-- L0: 星夜窗边布景。窗外（会动）→ 房间（窗洞透明）→ 灯光；前景桌面在角色之后声明 -->
+    <canvas id="setSky" class="set-layer set-sky" width="1920" height="1080" aria-hidden="true"></canvas>
+    <img class="set-layer set-room" src="pixel/room.webp" alt="">
+    <canvas id="setGlow" class="set-layer set-glow" width="960" height="540" aria-hidden="true"></canvas>
+
+    <!-- 顶部居中 PK 对抗进度条（仅连线接通且 PK 激活时出现） -->
+    <div class="pk-ribbon" id="pkBar" hidden>
+      <span class="pk-badge">PK</span>
+      <span class="pk-side self" id="pkSelfLabel">小双</span>
+      <div class="pk-track">
+        <div class="pk-fill" id="pkFill"></div>
+        <span class="pk-spark" id="pkSpark" aria-hidden="true">✦</span>
+      </div>
+      <span class="pk-side peer" id="pkPeerLabel">嘉宾</span>
+    </div>
+
+    <!-- L2: 桌面内容主窗（你画我猜手绘板 / 授权头像五档锐评板，与角色立绘形成前后景叠压） -->
+    <section class="sketch-window" id="board" hidden>
+      <span class="window-tape tl" aria-hidden="true"></span>
+      <span class="window-tape tr" aria-hidden="true"></span>
+      <div class="board-head">
+        <div class="board-head-left">
+          <span class="macaron-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="board-title" id="boardTitle">你画我猜</span>
+          <span class="board-round" id="round"></span>
+        </div>
+        <span class="board-badge" id="timer"></span>
+      </div>
+
+      <div class="board-surface">
+        <svg id="ink" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet"></svg>
+
+        <!-- 授权头像五档锐评板（撤回 0 延迟隐藏清屏） -->
+        <div id="avatarSheet" class="avatar-sheet" hidden>
+          <div class="tier-rail" id="tierRail" aria-hidden="true">
+            <div class="tier-row t-s" data-tier="夯"><em>S</em><span>夯</span></div>
+            <div class="tier-row t-a" data-tier="顶级"><em>A</em><span>顶级</span></div>
+            <div class="tier-row t-b" data-tier="人上人"><em>B</em><span>人上人</span></div>
+            <div class="tier-row t-c" data-tier="NPC"><em>C</em><span>NPC</span></div>
+            <div class="tier-row t-d" data-tier="拉完了"><em>D</em><span>拉完了</span></div>
+          </div>
+          <div class="avatar-spotlight">
+            <div class="avatar-sheet-frame" id="avatarFrame"></div>
+            <span class="avatar-sheet-meta" id="avatarSheetMeta"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 语音连线伙伴声波卡（语音优先，无对方画面亦完整成立；未授权/呼叫中严格隐藏） -->
+    <aside class="call-card" id="callPill" hidden>
+      <div class="call-avatar-ring" aria-hidden="true">♪</div>
+      <div class="call-meta">
+        <div class="call-name-row">
+          <strong id="callPeerName"></strong>
+          <span class="call-live-dot">VOICE</span>
+        </div>
+        <span id="callStatusText">语音连线中</span>
+      </div>
+      <span class="call-wave" id="callWave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    </aside>
+
+    <!-- L3: Blue V3 角色立绘层（在桌面模式下微压画板右下外框，建立真实 VTuber 景深） -->
+    <div class="character-halo" aria-hidden="true"></div>
+    <img id="character" class="character" src="../fixtures/talk.png" alt="小双">
+
+    <!-- 前景桌面压在角色身前；桌面内容模式下隐藏，避免挡住画板旁的角色 -->
+    <div class="set-front" aria-hidden="true">
+      <canvas id="setSteam" width="160" height="220"></canvas>
+    </div>
+
+    <!-- L4+L5: 左侧紧凑主题互动栏（礼物横幅与头像+昵称+气泡弹幕同列融合；空场零占位框） -->
+    <div class="interaction-dock" id="interactionDock">
+      <yt-live-chat-paid-message-renderer id="gift" class="gift-card style-scope yt-live-chat-item-list-renderer" allow-animations blc-price-level="1" hidden>
+        <div class="blc-card style-scope yt-live-chat-paid-message-renderer">
+          <div class="blc-header style-scope yt-live-chat-paid-message-renderer">
+            <div class="blc-header-content style-scope yt-live-chat-paid-message-renderer">
+              <div class="blc-header-primary style-scope yt-live-chat-paid-message-renderer">
+                <b id="giftSender" class="blc-author-name style-scope yt-live-chat-paid-message-renderer"></b>
+              </div>
+              <div class="blc-gift-icon" id="giftIcon" aria-hidden="true"></div>
+            </div>
+          </div>
+          <div class="blc-content style-scope yt-live-chat-paid-message-renderer">
+            <span id="giftText" class="blc-message style-scope yt-live-chat-paid-message-renderer" dir="auto"></span>
+          </div>
+        </div>
+      </yt-live-chat-paid-message-renderer>
+
+      <section id="chat" class="chat-feed" aria-live="polite"></section>
+    </div>
+
+    <!-- L6: 字幕不显示，元素留给 stage.js 写入 caption -->
+    <div id="subtitle" class="subtitle"></div>
+
+    <!-- 暂歇遮罩 -->
+    <div id="notice" class="notice-veil" hidden></div>
+  </main>
+
+  <script src="pixel/pixel.js"></script>
+  <script src="stage.js"></script>
+  <!-- webgl -->
+  <script src="blue/avatar.js"></script>
+  <script src="feed.js"></script>
+  <script src="live_view.js"></script>
+  <!-- live -->
+</body>
+</html>
