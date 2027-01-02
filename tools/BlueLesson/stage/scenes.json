@@ -1,9 +1,0 @@
-[
- {"id":"chat","mode":"talk","events":[
-  {"type":"comment","id":1,"sender":"汽水","text":"小双，黑猫要来当你的助播，给它开什么工资？"},
-  {"type":"comment","id":2,"sender":"阿栗","text":"它把你的下播键按了，也算加班吗？"}]},
- {"id":"gift","mode":"talk","events":[
-  {"type":"gift","id":3,"sender":"月牙","text":"星星礼盒 × 1"}]},
- {"id":"draw","mode":"desktop","events":[
-  {"type":"comment","id":4,"sender":"汽水","text":"我猜是黑猫！给它系个红蝴蝶结，再配个游戏手柄吧！"}]}
-]
