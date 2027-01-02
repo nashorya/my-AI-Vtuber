@@ -1,5 +1,8 @@
 """Run with Python 3.12 in harbor_app. No account or OBS required."""
 
+import ast
+import builtins
+import dis
 import json
 import os
 import unittest
@@ -96,6 +99,26 @@ class LaunchTests(unittest.TestCase):
             with patch.dict(os.environ, XS_STAGE_SKIN="other"):
                 _, env = desk.options("stress", fields)
             self.assertEqual((env["XS_HARBOR"], env["XS_STAGE_SKIN"]), (harbor, name))
+
+    def test_no_undefined_names(self):
+        # 界面代码只有打开窗口才会执行，名字写错要在这里就拦住
+        known = set(vars(desk)) | set(dir(builtins)) | {"root"}
+
+        def walk(code):
+            for step in dis.get_instructions(code):
+                if step.opname in ("LOAD_GLOBAL", "LOAD_NAME"):
+                    self.assertIn(step.argval, known, code.co_name)
+            for inner in code.co_consts:
+                if hasattr(inner, "co_code") and inner.co_name not in classes:
+                    walk(inner)
+                elif hasattr(inner, "co_code"):
+                    for method in inner.co_consts:
+                        if hasattr(method, "co_code"):
+                            walk(method)
+
+        source = Path(desk.__file__).read_text("utf8")
+        classes = {n.name for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ClassDef)}
+        walk(compile(source, "desk.py", "exec"))
 
     def test_every_character_has_a_pixel_glyph(self):
         drawn = json.loads((desk.ART / "ink.json").read_text("utf8"))["chars"]

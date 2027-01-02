@@ -31,6 +31,7 @@ EDGE = "#2f5a70"
 TEXT = "#fdf8e4"
 GOLD = "#ffd98a"
 CORAL = "#f08a7c"
+FONT = "Microsoft YaHei UI"  # 只给日志和输入框用，其他字都是画好的
 ART = BASE / "console"
 # 改了界面文字后要重新运行 make_console.py，否则新字会显示成问号
 SKINS = [
