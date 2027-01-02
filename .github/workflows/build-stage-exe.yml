@@ -56,7 +56,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           New-Item -ItemType Directory out/app | Out-Null
           $csc = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-          & $csc /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ /out:out/app/Xiaoshuang-Night.exe /resource:out/Night.zip,Night.zip /r:System.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll "$env:STAGE/harbor_app/Night.cs"
+          & $csc /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ /out:out\app\Xiaoshuang-Night.exe /resource:out\Night.zip,Night.zip /r:System.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll (Resolve-Path "$env:STAGE/harbor_app/Night.cs").Path
           if ($LASTEXITCODE) { exit 1 }
 
       - name: Open the EXE on the Windows desktop
